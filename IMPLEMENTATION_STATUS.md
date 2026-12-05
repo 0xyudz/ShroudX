@@ -156,11 +156,46 @@ control silently passed.
 
 ### 2.7 CI
 
-`.github/workflows/ci.yml`: frozen-lockfile install → dependency constraints → format → lint →
-typecheck → tests → `pnpm audit --audit-level=high` → secret scan.
+`.github/workflows/ci.yml`: frozen-lockfile install → dependency constraints → **schema
+validation** → **dependency audit gate** → format → lint → typecheck → tests → secret scan.
 
-**Not yet executed on GitHub.** The repository has no git history and no remote (see §4). The
-workflow is written but **unproven in CI**; locally the same commands pass.
+**The repository now exists** (git initialized, one branch `main`, committed). The workflow has
+not yet run on GitHub because **no remote is configured** — that is the only remaining gap.
+
+What _has_ been proven is stronger than "the workflow file parses": the exact CI command
+sequence was executed against a **fresh clone** of the repository, on a clean install, and passed:
+
+```
+git clone <repo> %TEMP%\shroudx-clone2
+pnpm install --frozen-lockfile     -> exit 0
+pnpm run verify                    -> exit 0
+   verify-deps: all dependency constraints satisfied.
+   PASS: P2 schema applies and its invariants behave as documented.
+   dependency-audit: OK    critical=0  high=1 (all allowlisted)  moderate=0  low=0
+   All matched files use Prettier code style!
+   Tests  21 passed (21)
+```
+
+That clean-room run **caught a real defect** that the working tree did not reveal: a document
+edited after the last format pass was committed unformatted, so `format:check` failed on the
+clone. Fixed and re-verified. This is why the clone test is now part of the definition of done.
+
+### 2.7.1 Line endings (a Windows-only failure mode, fixed)
+
+The repo is developed on Windows (`core.autocrlf=true`) and CI runs on Linux, while Prettier
+enforces `endOfLine: "lf"`. Without intervention, a Windows checkout would commit CRLF and break
+`format:check` on Linux.
+
+`.gitattributes` now forces `text=auto eol=lf` for the whole tree. Verified:
+
+- `node scripts/check-index-eol.mjs` → `staged text files checked: 64 · with CRLF: none`
+- A fresh clone contains **0** CRLF files across 63 text files.
+
+### 2.7.2 Generated files are not formatted
+
+`.prettierignore` excludes `pnpm-lock.yaml`, `dist/`, `coverage/`, `*.tsbuildinfo` and
+`.scratch/`. Without it, every `pnpm install` rewrote the lockfile in pnpm's own style, which then
+failed `prettier --check` — a self-inflicted, recurring red build.
 
 ---
 
@@ -179,14 +214,14 @@ proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
 
 ## 4. Known gaps and blockers
 
-| #   | Gap                                                 | Impact                                                      | Blocked on                                                                        |
-| --- | --------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| B1  | **ADR-0004 not approved**                           | No settlement code may be written                           | Reviewer sign-off on instruction sequence, token flow, test plan                  |
-| B2  | **ADR-0008 not approved**                           | No router code may be written                               | Reviewer sign-off on C1–C5, split sizing, `REQUIRE_AMM_LEG` retention             |
-| B3  | **P2 DB not approved**                              | No schema, no migrations                                    | Reviewer sign-off on the DDL (already validated: `pnpm run verify:schema` → PASS) |
-| B4  | **No git repository**                               | No history, no CI execution, no provenance                  | `git init` + remote                                                               |
-| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically | Manual faucet claim (TD-11)                                                       |
-| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                       | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                    |
+| #   | Gap                                                 | Impact                                                                    | Blocked on                                                                        |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                         | Reviewer sign-off on instruction sequence, token flow, test plan                  |
+| B2  | **ADR-0008 not approved**                           | No router code may be written                                             | Reviewer sign-off on C1–C5, split sizing, `REQUIRE_AMM_LEG` retention             |
+| B3  | **P2 DB not approved**                              | No schema, no migrations                                                  | Reviewer sign-off on the DDL (already validated: `pnpm run verify:schema` → PASS) |
+| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, main committed, clean-room clone passes pnpm run verify | Remote + first GitHub Actions run                                                 |
+| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically               | Manual faucet claim (TD-11)                                                       |
+| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                     | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                    |
 
 ---
 
@@ -196,4 +231,4 @@ proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
 - No claim that the AMM is in every settlement transaction. With no share floor, an MM can take
   100% of an intent if it beats the AMM (`ADR-0008` §2).
 - No claim that settlement is audited. The PREDICT program has no published audit (F-02).
-- No claim that CI has run. It has not (B4).
+- No claim that GitHub Actions has run. It has not — there is no remote yet (B4). The same commands _have_ been proven to pass on a fresh clone.

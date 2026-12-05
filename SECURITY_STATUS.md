@@ -12,20 +12,39 @@ verified so far.
 
 ## 1. Controls implemented and verified
 
-| Control                           | Implementation                                                                                                                 | Verification                                                                              |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| **Fail-closed configuration**     | `packages/config` — `ConfigError` lists every issue at once; no silent defaults for cluster, mint, RPC, keys                   | 21 tests; `pnpm run typecheck` + `pnpm run test` exit 0                                   |
-| **No cross-cluster trading**      | Collateral mint is validated against the selected cluster; a mismatch refuses to start                                         | `rejects the devnet mint on mainnet-beta`, `rejects the mainnet mint on devnet`           |
-| **No localhost mainnet**          | `mainnet-beta` + `localhost` RPC refuses to start                                                                              | `rejects a localhost RPC for mainnet-beta`                                                |
-| **Secret redaction**              | `redactConfig()` is the only loggable shape; secrets → `[redacted]`; RPC URLs stripped of credentials/query                    | `never exposes secrets`, `strips RPC credentials and query parameters before logging`     |
-| **Key separation**                | Session secret must differ from the master encryption key                                                                      | `rejects reusing the master key as the session secret`                                    |
-| **Secret scanning gate**          | `scripts/scan-secrets.mjs` — keypair arrays, private key blocks, AWS ids, literal credentials                                  | Verified with **negative controls**: both rules fire on planted secrets                   |
-| **Dependency gate (fail-closed)** | `scripts/verify-deps.mjs` — one web3.js copy, v1 line, no `@solana/kit`, pinned PREDICT SDK                                    | Exits non-zero on unreadable tree or missing package; verified output shows real versions |
-| **Import boundaries**             | ESLint `no-restricted-imports`: Solana SDK only in `predict-adapter`, `@noble/*` only in `crypto`                              | `pnpm run lint` exit 0                                                                    |
-| **No `any`, no empty catch**      | ESLint `no-explicit-any`, `no-empty` (`allowEmptyCatch: false`)                                                                | `pnpm run lint` exit 0                                                                    |
-| **No `console.*` in server code** | ESLint `no-console: error`                                                                                                     | `pnpm run lint` exit 0                                                                    |
-| **No secrets in repo**            | `.gitignore` excludes `.env`, `.env.*`, keypairs, `devnet-wallet*.json`; only `.env.example` is tracked and contains no values | `.env.example` reviewed; secret scan clean                                                |
-| **Dependency audit gate**         | CI runs `pnpm audit --audit-level=high`                                                                                        | **Not yet executed** — no CI run has occurred                                             |
+| Control                           | Implementation                                                                                                                                 | Verification                                                                                                |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Fail-closed configuration**     | `packages/config` — `ConfigError` lists every issue at once; no silent defaults for cluster, mint, RPC, keys                                   | 21 tests; `pnpm run typecheck` + `pnpm run test` exit 0                                                     |
+| **No cross-cluster trading**      | Collateral mint is validated against the selected cluster; a mismatch refuses to start                                                         | `rejects the devnet mint on mainnet-beta`, `rejects the mainnet mint on devnet`                             |
+| **No localhost mainnet**          | `mainnet-beta` + `localhost` RPC refuses to start                                                                                              | `rejects a localhost RPC for mainnet-beta`                                                                  |
+| **Secret redaction**              | `redactConfig()` is the only loggable shape; secrets → `[redacted]`; RPC URLs stripped of credentials/query                                    | `never exposes secrets`, `strips RPC credentials and query parameters before logging`                       |
+| **Key separation**                | Session secret must differ from the master encryption key                                                                                      | `rejects reusing the master key as the session secret`                                                      |
+| **Secret scanning gate**          | `scripts/scan-secrets.mjs` — keypair arrays, private key blocks, AWS ids, literal credentials                                                  | Verified with **negative controls**: both rules fire on planted secrets                                     |
+| **Dependency gate (fail-closed)** | `scripts/verify-deps.mjs` — one web3.js copy, v1 line, no `@solana/kit`, pinned PREDICT SDK                                                    | Exits non-zero on unreadable tree or missing package; verified output shows real versions                   |
+| **Import boundaries**             | ESLint `no-restricted-imports`: Solana SDK only in `predict-adapter`, `@noble/*` only in `crypto`                                              | `pnpm run lint` exit 0                                                                                      |
+| **No `any`, no empty catch**      | ESLint `no-explicit-any`, `no-empty` (`allowEmptyCatch: false`)                                                                                | `pnpm run lint` exit 0                                                                                      |
+| **No `console.*` in server code** | ESLint `no-console: error`                                                                                                                     | `pnpm run lint` exit 0                                                                                      |
+| **No secrets in repo**            | `.gitignore` excludes `.env`, `.env.*`, keypairs, `devnet-wallet*.json`; only `.env.example` is tracked and contains no values                 | `.env.example` reviewed; secret scan clean; verified nothing sensitive was staged before the first commit   |
+| **Dependency audit gate**         | `scripts/audit-deps.mjs` — fails on any critical, any un-allowlisted high, and any stale allowlist entry; fails closed if the audit cannot run | **5/5 negative controls pass** (`pnpm run verify:audit:negtest`). Current: `critical=0, high=1` allowlisted |
+| **Line endings**                  | `.gitattributes` forces `eol=lf` in the index, so a Windows checkout cannot break Linux CI formatting                                          | `node scripts/check-index-eol.mjs` → 64 files, 0 CRLF; fresh clone → 0 CRLF                                 |
+| **Clean-room reproducibility**    | The exact CI sequence is executed against a fresh clone before any claim of "CI-ready"                                                         | Fresh clone: `pnpm install --frozen-lockfile` → 0, `pnpm run verify` → 0                                    |
+
+### 1.1 Dependency vulnerabilities found and fixed
+
+The audit gate was added and immediately found **3 critical and 8 high** advisories. Two were
+genuine defects, fixed rather than suppressed:
+
+| Package                              | Severity     | Issue                                                                                | Action                                                                                |
+| ------------------------------------ | ------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `vitest` < 3.2.6, `tinypool` ≤ 2.1.0 | **critical** | Vitest UI arbitrary file read/execute; tinypool prototype pollution → RCE            | Upgraded to `vitest`/`@vitest/coverage-v8` **5.1.2**; added `vite` 8.4.1 for the peer |
+| `toml` ≤ 5.0.0                       | **high**     | Prototype pollution, uncontrolled recursion, quadratic DoS (via `@anchor-lang/core`) | `pnpm.overrides` → `toml ^5.0.1`                                                      |
+| `uuid`, `stream-json`                | moderate     | Bounds-check / DoS / prototype pollution (via `@solana/web3.js` → `jayson`)          | `pnpm.overrides`                                                                      |
+
+**Remaining accepted risk:** `bigint-buffer` ≤ 1.1.5 (GHSA-3gc7-fjrx-p6mg, high) has **no patched
+version** (`patched: <0.0.0`). It is transitive via `@solana/spl-token`. SHROUDX never calls
+`toBigIntLE()` on attacker-controlled buffers — amounts are decoded from on-chain account data
+written by the PREDICT program. Documented in `docs/18_SECURITY_DEPENDENCIES.md` §4.2 and tracked
+by the gate, which fails if a fix ships and the entry is not removed.
 
 ## 2. Findings that constrain the design
 
@@ -92,7 +111,7 @@ From `04_SECURITY_FINDINGS.md` Part C. **All unchecked.**
 - [ ] Replay / duplicate-settlement test suite green
 - [ ] Crypto review of the AEAD + commitment format
 - [ ] Secrets management review (no secret in repo, logs, or client bundle)
-- [ ] Dependency audit clean at `high` (CI has never run — B4)
+- [ ] Dependency audit clean at `high` — **now a real gate** (`pnpm run verify:audit`, 5/5 negative controls). Current: `critical=0, high=1` allowlisted with a documented reason. GitHub Actions has not run (no remote, B4)
 - [ ] RPC trust review (response validation, not blind trust)
 - [ ] Incident response plan (`20_OPERATIONS.md`)
 - [ ] Explicit deployment approval; **devnet-only until then**

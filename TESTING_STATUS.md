@@ -1,7 +1,7 @@
 # TESTING_STATUS.md
 
 **Last updated:** 2026-12-05
-**Test runner:** Vitest 2.1.9 · **Result:** 21 passed / 21 (1 file)
+**Test runner:** Vitest **5.1.2** · **Result:** 21 passed / 21 (1 file)
 **Command:** `pnpm run test`
 
 ---
@@ -13,10 +13,38 @@
 | `packages/config/src/index.test.ts` | 21    | ✅ all passing |
 
 ```
- ✓ packages/config/src/index.test.ts (21 tests) 30ms
+ ✓ packages/config/src/index.test.ts (21 tests) 28ms
  Test Files  1 passed (1)
       Tests  21 passed (21)
-   Duration  1.16s
+   Duration  605ms
+```
+
+**Runner upgraded 2.1.9 → 5.1.2.** The older Vitest carried a _critical_ advisory (arbitrary
+file read/execute via the UI server) and pulled `tinypool` ≤ 2.1.0, which has a
+prototype-pollution → RCE advisory. Both are gone (`SECURITY_STATUS.md` §1.1).
+
+### 1.0 Gates proven by negative controls
+
+These are not unit tests, but they are the controls that make every other claim trustworthy, so
+they are recorded here with evidence that they **actually fail when they should**.
+
+| Gate                | Command                            | Negative control                                                                                | Result                          |
+| ------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------- |
+| Dependency audit    | `pnpm run verify:audit`            | `pnpm run verify:audit:negtest` — critical, un-allowlisted high, stale entry, unreadable output | ✅ **5/5 behaved correctly**    |
+| Schema validation   | `pnpm run verify:schema`           | Found **2 real DDL defects** (dependency order, duplicate section number) on first run          | ✅ 10/10 blocks; 4/4 invariants |
+| Secret scanning     | `node scripts/scan-secrets.mjs`    | Planted keypair array + literal API key                                                         | ✅ both rules fired             |
+| Line endings        | `node scripts/check-index-eol.mjs` | 64 files checked in the index; fresh clone checked too                                          | ✅ 0 CRLF                       |
+| Dependency versions | `pnpm run verify:deps`             | Earlier version silently passed on a parse failure — now fails closed                           | ✅                              |
+| Clean-room          | `git clone` → install → `verify`   | Caught an unformatted committed document that the working tree did not reveal                   | ✅ exit 0 after fix             |
+
+```
+PASS  critical advisory present              exit=1 (want 1)
+PASS  un-allowlisted high advisory           exit=1 (want 1)
+PASS  stale allowlist entry                  exit=1 (want 1)
+PASS  only the allowlisted high              exit=0 (want 0)
+PASS  audit output unreadable (fail closed)  exit=1 (want 1)
+
+PASS: 5/5 negative controls behaved correctly.
 ```
 
 ### 1.1 Named tests
