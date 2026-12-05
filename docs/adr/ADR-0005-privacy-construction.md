@@ -1,6 +1,7 @@
 # ADR-0005 — AEAD envelope encryption for intent terms (and why not ZK / TEE / threshold)
 
-**Status:** Accepted
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Implemented in `packages/crypto`;
+awaiting review.
 **Date:** 2026-12-05
 
 ## Context

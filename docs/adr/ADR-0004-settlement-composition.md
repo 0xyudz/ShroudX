@@ -1,6 +1,7 @@
-# ADR-0004 (REVISED 3) — Settlement composition across four directions and three execution modes
+# ADR-0004 (REVISED 4) — Settlement composition across four directions and three execution modes
 
-**Status:** **NOT APPROVED — pending review.** This revision responds to the architecture review.
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** This revision responds to the architecture
+review and the ten-finding review.
 **Date:** 2026-12-05
 **Supersedes:** ADR-0004 (original), (revision 1) and (revision 2).
 
@@ -12,7 +13,12 @@ program — see §1.
 `marketState()`/`quoteSwap()` helpers". **No such helper exists in `@pm-amm/sdk` 0.2.0.** This
 is a material correction and it changes the quoting design — see §11.
 
-**Corrections in revision 3:**
+**Corrections in revision 4 (R4 findings from the ten-finding review):**
+
+| #                              | Finding                                                                                                                                                                                                                                                                                                                                                           | Where       |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **R4-08**                      | §4's prerequisite table was the **obsolete E1–E8 list**, including E5 "trader can create **both** YES and NO ATAs (~0.00204 SOL each)" and an E4 that was not conditional on the trader being the market creator. Replaced with the canonical E1–E12 (`13_DATABASE_DESIGN.md` §2.7.2); three ATAs, 6,117,840 lamports, charged only for accounts actually missing | §4, §7, §14 |
+| **Corrections in revision 3:** |
 
 | #         | Finding                                                                                                                                                                              | Where    |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |

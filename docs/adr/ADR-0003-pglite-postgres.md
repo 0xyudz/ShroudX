@@ -1,6 +1,7 @@
 # ADR-0003 — Postgres semantics via PGlite locally, managed Postgres in production
 
-**Status:** Accepted
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Used by the validator and the test suite;
+production PostgreSQL is unverified (TD-1, TD-20); awaiting review.
 **Date:** 2026-12-05
 
 ## Context

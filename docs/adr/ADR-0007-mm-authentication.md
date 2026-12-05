@@ -1,6 +1,7 @@
 # ADR-0007 — Market-maker authentication: hashed API key + per-request Ed25519 signature
 
-**Status:** Accepted
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Specified only — no MM authentication code
+exists yet; awaiting review.
 **Date:** 2026-12-05
 
 ## Context

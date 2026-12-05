@@ -1,6 +1,7 @@
 # ADR-0009 — In-process job runner with lazy evaluation, no Redis/BullMQ in v1
 
-**Status:** Accepted (revisit at first multi-instance deploy)
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** No job runner is implemented; revisit at the
+first multi-instance deploy; awaiting review.
 **Date:** 2026-12-05
 
 ## Context

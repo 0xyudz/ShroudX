@@ -332,8 +332,8 @@ withdrawal rows here, because their correction is a document edit rather than a 
 
 ## 8. Documents changed in this revision
 
-**Revision 4 (current).** **Twenty-seven files changed**: fifteen `docs/*.md`, three ADRs, four root
-status documents, one new report, three scripts and one data file. Every change answers a specific
+**Revision 4 (current).** **Thirty-three files changed**: fifteen `docs/*.md`, **nine ADRs**, four
+root status documents, one new report, three scripts and one data file. Every change answers a specific
 R4 finding or is a direct consequence of one; nothing was changed "for consistency" without a
 finding behind it.
 

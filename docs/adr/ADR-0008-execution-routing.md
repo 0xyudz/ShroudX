@@ -20,12 +20,12 @@ share requirement exists.** The 25% floor is not reintroduced in any form.
 
 **Corrections in revision 3:**
 
-| #         | Finding                                                                                                                                                                                               | Where    |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| **R3-05** | C1 was stated unconditionally ("every intent is priced against the AMM") while no exact quote primitive exists. C1 is now conditional: **no baseline ⟹ no route**, fail closed with a typed reason    | §2.1, §8 |
-| **R3-06** | C3 said the AMM is "**always** executable as counterparty of last resort". It is not. C3 is now conditional on E1–E8, and the router must not promise a fallback for an inexecutable market           | §2.1, §8 |
-| —         | Baseline availability became an explicit four-state gate (`PENDING`/`AVAILABLE`/`STALE`/`UNAVAILABLE`) that every candidate passes through                                                            | §2.1.1   |
-| —         | §8 rewritten: market-level gates (E1–E8) separated from per-quote gates; the reason codes now match the canonical prerequisite list in `13_DATABASE_DESIGN.md` §2.7.2; a malformed table row is fixed | §8       |
+| #         | Finding                                                                                                                                                                                                                                             | Where    |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **R3-05** | C1 was stated unconditionally ("every intent is priced against the AMM") while no exact quote primitive exists. C1 is now conditional: **no baseline ⟹ no route**, fail closed with a typed reason                                                  | §2.1, §8 |
+| **R3-06** | C3 said the AMM is "**always** executable as counterparty of last resort". It is not. C3 is now conditional on E1–E8 (the range was extended to E1–E12 in revision 4, R4-08), and the router must not promise a fallback for an inexecutable market | §2.1, §8 |
+| —         | Baseline availability became an explicit four-state gate (`PENDING`/`AVAILABLE`/`STALE`/`UNAVAILABLE`) that every candidate passes through                                                                                                          | §2.1.1   |
+| —         | §8 rewritten: market-level gates (then E1–E8; E1–E12 since revision 4) separated from per-quote gates; the reason codes now match the canonical prerequisite list in `13_DATABASE_DESIGN.md` §2.7.2; a malformed table row is fixed                 | §8       |
 
 **Corrections in revision 4:**
 

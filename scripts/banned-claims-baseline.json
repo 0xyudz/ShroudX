@@ -611,15 +611,15 @@
   {
     "file": "docs/26_DECISION_LOG.md",
     "rule": "B-06",
-    "text": "| W-018 | \"The AMM is always executable as counterparty of last resort.\"                                         | False in principle, not just today: a resolved market, an aged-out snapshot, a missin",
-    "hash": "1138688f37fbbd0e",
+    "text": "| W-018 | \"The AMM is always executable as counterparty of last resort.\" | False in principle, not just today: a resolved market, an aged-out snapshot, a missing `creator_usdc`/`dao_usdc` ATA, or insu",
+    "hash": "d831dad6752d4ed7",
     "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
   },
   {
     "file": "docs/26_DECISION_LOG.md",
     "rule": "B-06",
     "text": "| W-016 | \"The AMM-only plan is always available, so the product works with zero market makers.\" | Twelve prerequisites govern AMM eligibility and **E7 (an exact quote primitive) fails today**. The cl",
-    "hash": "2b38a30e42e3b14a",
+    "hash": "3491b8857cd26378",
     "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
   },
   {

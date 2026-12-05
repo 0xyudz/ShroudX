@@ -1,6 +1,7 @@
 # ADR-0001 — Modular monolith with enforced domain boundaries
 
-**Status:** Accepted
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Implemented in `packages/*` and enforced
+by the ESLint import-boundary rules; awaiting review.
 **Date:** 2026-12-05
 
 ## Context

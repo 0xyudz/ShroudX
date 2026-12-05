@@ -64,7 +64,7 @@ These documents exist to make the review answerable. Read them together, startin
 | `26_DECISION_LOG.md`        | D-001…D-040, W-001…W-023 (withdrawn claims, kept so they cannot return), DF-001…DF-012 (deferrals)                                                                                                                                     |
 
 **Revision 4 closed no open question and promoted no evidence tier.** It added no application code.
-Ten findings were reproduced against the actual files and corrected across **27 changed files**; the
+Ten findings were reproduced against the actual files and corrected across **33 changed files**; the
 schema validator grew to **119 assertions** with **31 negative controls**, and the banned-claim gate
 to **15 rules** with a **155-entry** reviewed baseline. **R4-08 is recorded as `Open`, not `Closed`** —
 the E1–E12 prerequisite list is source-inspected, not executed (OQ-10, OQ-11).

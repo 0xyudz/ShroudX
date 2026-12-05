@@ -1,6 +1,6 @@
-# ADR-0006 (REVISED 3) — Sensitive-data inventory and lifecycle
+# ADR-0006 (REVISED 4) — Sensitive-data inventory and lifecycle
 
-**Status:** **NOT APPROVED — pending review.** Supersedes ADR-0006 (revision 2).
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Supersedes ADR-0006 (revisions 1–3).
 **Date:** 2026-12-05
 **Scope:** every persisted table and artifact that can contain intent terms — not only
 `trading_intents`.
@@ -18,7 +18,15 @@
 | 7   | The commitment is an unsalted hash over the secret amounts — a key-independent oracle                     | §7.2  |
 | 8   | "Never persisted in plaintext" was contradicted by other documents                                        | §2.1  |
 
-**Corrections in revision 3 (R3 findings from the cross-document review):**
+**Corrections in revision 4 (R4 findings from the ten-finding review):**
+
+| #                                                                           | Finding                                                                                                                                                                                                                                                                                                                           | Where                |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| **R4-02**                                                                   | §7.2 described the commitment as "a salted hash" without ever specifying the fields, ordering, encoding, domain separation or salt handling — so two implementations could not agree. §7.2 now points at the one canonical construction in `08_PRIVACY_MODEL.md` §4.3.1, and §3.2.1's salt policy was rewritten around it         | §7.2, §3.2.1, §5.1.1 |
+| **R4-06**                                                                   | "The salt never leaves the platform" was false: `GET /api/intents/:id/commitment` returns it to the owning trader. The claim is **withdrawn**; §5.1.1 is now a nine-row reader table, and a non-owning trader gets `404`, not `403`                                                                                               | §5.1.1               |
+| **R4-07**                                                                   | §3.7 called every receipt field "on-chain observable". Three are not: `amm_baseline_out_raw`, `price_improvement_raw`/`improvement_bps` and the `receipt_verifications` rows are SHROUDX-COMPUTED. New §3.7.1/§3.7.2 give the four provenance classes and a field-by-field table; `baselineIndependentlyVerifiable` stays `false` | §3.7.1, §3.7.2       |
+| **R4-10**                                                                   | "Purged" was used to mean four different operations. §3.2.1 now distinguishes wallet-field purge (yes), pseudonymisation (partially), anonymisation (**no**) and complete erasure (**no**), and lists the linkage that survives                                                                                                   | §3.2.1               |
+| **Corrections in revision 3 (R3 findings from the cross-document review):** |
 
 | #         | Finding                                                                                                                                                                                           | Where            |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |

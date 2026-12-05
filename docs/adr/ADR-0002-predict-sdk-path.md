@@ -1,6 +1,7 @@
 # ADR-0002 — Adopt the documented PREDICT integration path (`@solana/web3.js` v1 + `@pm-amm/sdk`), not `@solana/kit`
 
-**Status:** Accepted
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** The pinned dependency is in `package.json`
+and enforced by `scripts/verify-deps.mjs`; awaiting review.
 **Date:** 2026-12-05
 
 ## Context
