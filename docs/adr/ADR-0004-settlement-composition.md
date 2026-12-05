@@ -114,7 +114,7 @@ in D2/D4. The router must never compute `min_output` from a gross figure.
 ### C-A — AMM-only
 
 The trader alone. **This is the default path, and it is available only when every AMM eligibility
-prerequisite E1–E8 holds** (`13_DATABASE_DESIGN.md` §2.7.2, the canonical list). It is **not**
+prerequisite E1–E12 holds** (`13_DATABASE_DESIGN.md` §2.7.2, the canonical list). It is **not**
 unconditionally available: today **E7 fails**, because no exact quote primitive exists (OQ-1), so
 C-A cannot be _quoted_ and therefore cannot be selected. The unconditional "always-available" claim
 in revision 2 was wrong and is withdrawn (R3-06).
@@ -129,20 +129,24 @@ in revision 2 was wrong and is withdrawn (R3-06).
 
 **Signers: 1 (trader). Fee payer: trader.**
 
-**Prerequisites that make C-A executable** — all eight are checked before a C-A candidate may enter
-the candidate set. **Their canonical statement is `13_DATABASE_DESIGN.md` §2.7.2 (E1–E8); that table
+**Prerequisites that make C-A executable** — all twelve are checked before a C-A candidate may enter
+the candidate set. **Their canonical statement is `13_DATABASE_DESIGN.md` §2.7.2 (E1–E12); that table
 governs if this summary ever diverges from it.**
 
-| #   | Prerequisite                                                                      | Failure code                  | Status today                              |
-| --- | --------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------- |
-| E1  | Market exists, unresolved, `end_ts` at least `min_time_to_expiry_s` away          | `MARKET_NOT_EXECUTABLE`       | checkable from chain                      |
-| E2  | `market.l_zero > 0` and reserves non-zero (program liquidity guard)               | `AMM_INSUFFICIENT_LIQUIDITY`  | checkable from chain                      |
-| E3  | `dao_usdc` ATA exists on-chain                                                    | `MARKET_DAO_ATA_MISSING`      | checkable from chain                      |
-| E4  | `creator_usdc` ATA exists on-chain (F-15: missing → `AccountNotInitialized 3012`) | `MARKET_CREATOR_ATA_MISSING`  | checkable from chain                      |
-| E5  | Trader can create **both** YES and NO ATAs (~0.00204 SOL rent each)               | `INSUFFICIENT_TRADER_BALANCE` | checkable from balance                    |
-| E6  | A `market_state_snapshots` row exists at the baseline slot                        | `MARKET_STATE_UNAVAILABLE`    | checkable                                 |
-| E7  | **An exact, fee- and accrual-correct quote can be computed**                      | `AMM_BASELINE_REQUIRED`       | **NOT SATISFIED** — no exact quote (OQ-1) |
-| E8  | Program-data hash matches the configured expected hash                            | `PROGRAM_HASH_MISMATCH`       | checkable via `verifyProgramDataHash()`   |
+| #   | Prerequisite                                                                                    | Failure code                  | Status today                              |
+| --- | ----------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------- |
+| E1  | Market exists, unresolved, `end_ts` at least `min_time_to_expiry_s` away                        | `MARKET_NOT_EXECUTABLE`       | checkable from chain                      |
+| E2  | `market.l_zero > 0` and reserves non-zero (program liquidity guard)                             | `AMM_INSUFFICIENT_LIQUIDITY`  | checkable from chain                      |
+| E3  | `dao_usdc` ATA exists on-chain                                                                  | `MARKET_DAO_ATA_MISSING`      | checkable from chain                      |
+| E4  | `creator_usdc` ATA exists — **only when the trader is not `market.authority`** (F-15)           | `MARKET_CREATOR_ATA_MISSING`  | checkable from chain                      |
+| E5  | Trader holds SOL for **the three ATAs actually missing** (≤ 3 × 2,039,280 = 6,117,840 lamports) | `INSUFFICIENT_TRADER_BALANCE` | checkable from balance                    |
+| E6  | A `market_state_snapshots` row exists at the baseline slot                                      | `MARKET_STATE_UNAVAILABLE`    | checkable                                 |
+| E7  | **An exact, fee- and accrual-correct quote can be computed**                                    | `AMM_BASELINE_REQUIRED`       | **NOT SATISFIED** — no exact quote (OQ-1) |
+| E8  | Program-data hash matches the configured expected hash                                          | `PROGRAM_HASH_MISMATCH`       | checkable via `verifyProgramDataHash()`   |
+| E9  | `market`, `vault`, `yes_mint`, `no_mint`, `collateral_mint` accounts are readable               | `MARKET_NOT_EXECUTABLE`       | checkable via `getMultipleAccountsInfo`   |
+| E10 | Every MM-side ATA the plan touches exists **and** holds the required balance                    | `MM_INVENTORY_UNVERIFIED`     | checkable per candidate MM                |
+| E11 | The trader's fee payer covers the transaction fee + priority fee                                | `INSUFFICIENT_TRADER_BALANCE` | checkable via `getFeeForMessage`          |
+| E12 | The composed v0 message fits 1232 bytes for this direction and leg count                        | `ATOMICITY_UNSUPPORTED`       | checkable via a size model                |
 
 **Because E7 fails, C-A is currently unselectable.** The router must not fall back to an approximate
 quote, and must not present `estimateSwapOutput` as an exact one (R3-05). An intent can still be
@@ -605,7 +609,7 @@ invalid". Acceptance is bounded by `intents.expires_at`; an intent that never be
 expires and is reported as `EXPIRED` with the blocking reason, never as a silent success.
 
 **No document may state that SHROUDX guarantees execution, or that the AMM is available.** The
-conditional phrasing is the accurate one, and §4 C-A now carries the eight prerequisites rather than
+conditional phrasing is the accurate one, and §4 C-A now carries the twelve prerequisites rather than
 an availability claim.
 
 ---
@@ -615,10 +619,10 @@ an availability claim.
 - [ ] §2 four-direction model and the explicit exclusion of `yesToNo`/`noToYes`
 - [ ] §3 fee asymmetry per direction (`is_usdc_in` vs `is_usdc_out`)
 - [ ] §4 three compositions, including that C-B contains no AMM instruction, and that **C-A is
-      conditional on E1–E8** with E7 unsatisfied today (R3-06)
+      conditional on E1–E12** with E7 unsatisfied today (R3-06, R4-08)
 - [ ] §6 composed `min_out_raw` construction, **and** the disclosed weakness of C-B (§6.4)
 - [ ] §6.3 that C-A and C-C are **currently unreachable** because `E_amm` is undefined (R3-05)
-- [ ] §7 ATA table, including that the trader pays rent for YES+NO ATAs in every AMM leg
+- [ ] §7 ATA table, including that the trader pays rent for **three** ATAs (YES, NO, collateral) in every AMM leg, and only for those actually missing
 - [ ] §7.3 F-15 retained as a market-eligibility prerequisite (v1 refuses the market)
 - [ ] §10 evidence tiers — no claim of a confirmed devnet settlement
 - [ ] §11 correction (no `marketState`/`quoteSwap` helper) and **OQ-1** as a blocking decision

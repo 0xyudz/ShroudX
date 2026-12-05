@@ -13,7 +13,7 @@ false, and each is corrected rather than deleted:
 | A3  | "Golden test: **quote helper** output vs `simulateTransaction`" — no quote helper exists | The primitive must be built; the test compares _that_ against simulation          |
 | D1  | Defined the MM RFQ view by exclusion, implying the MM learns almost nothing              | States the **RFQ size is disclosed**; the floor and wallet are not                |
 | F3  | "Price improvement computed vs AMM baseline" as an unconditional criterion               | Conditional on `baseline_state = AVAILABLE`; otherwise no improvement exists      |
-| F5  | "If no MM beats baseline, **AMM-only route is used**" — promises an AMM fallback         | Conditional on E1–E8; today it fails closed with `AMM_BASELINE_REQUIRED`          |
+| F5  | "If no MM beats baseline, **AMM-only route is used**" — promises an AMM fallback         | Conditional on E1–E12; today it fails closed with `AMM_BASELINE_REQUIRED`         |
 | G1  | Settlement tx "contains a real `pm_amm::swap`" — false for an MM-only plan               | Asserts the swap **iff** the plan has an AMM leg, and no fabricated leg otherwise |
 
 **No criterion below is met.** Nothing is implemented; this file is a specification of what
@@ -80,13 +80,13 @@ false, and each is corrected rather than deleted:
 
 ## F — Quote selection & price improvement
 
-| ID  | Criterion                                                                                                 | Evidence                                                                                                                                                      |
-| --- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | Best **valid** quote selected, deterministically                                                          | Unit tests incl. tie-break                                                                                                                                    |
-| F2  | Selection explains each candidate's score and rejection reason                                            | Snapshot test of the explanation object                                                                                                                       |
-| F3  | Price improvement computed vs AMM baseline **when a baseline exists** (R3-05)                             | Numeric test over a fixture with `baseline_state = AVAILABLE`; a second test asserts **no** improvement figure is produced for `UNAVAILABLE`/`STALE`          |
-| F4  | Validated quote is immutable; the exact `quoteId` is bound to the decision and the execution (Check A)    | Update attempt → error; a plan referencing a superseded quote id is rejected                                                                                  |
-| F5  | AMM-only is selectable **only when E1–E8 hold**, and a market that is not executable fails closed (R3-06) | Test: with any prerequisite failing, the router returns a typed rejection and **no plan**; it never promises an AMM fallback. Today E7 fails for every market |
+| ID  | Criterion                                                                                                  | Evidence                                                                                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Best **valid** quote selected, deterministically                                                           | Unit tests incl. tie-break                                                                                                                                    |
+| F2  | Selection explains each candidate's score and rejection reason                                             | Snapshot test of the explanation object                                                                                                                       |
+| F3  | Price improvement computed vs AMM baseline **when a baseline exists** (R3-05)                              | Numeric test over a fixture with `baseline_state = AVAILABLE`; a second test asserts **no** improvement figure is produced for `UNAVAILABLE`/`STALE`          |
+| F4  | Validated quote is immutable; the exact `quoteId` is bound to the decision and the execution (Check A)     | Update attempt → error; a plan referencing a superseded quote id is rejected                                                                                  |
+| F5  | AMM-only is selectable **only when E1–E12 hold**, and a market that is not executable fails closed (R3-06) | Test: with any prerequisite failing, the router returns a typed rejection and **no plan**; it never promises an AMM fallback. Today E7 fails for every market |
 
 ## G — pm-AMM execution (the critical module)
 

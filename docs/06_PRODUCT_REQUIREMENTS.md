@@ -35,7 +35,7 @@ A **private intent execution layer** in front of PREDICT pm-AMM:
   resort _when the market is executable_.** No intent may be routed without a fresh, curve-derived
   AMM baseline quote, and an MM leg is only admissible if it beats that baseline at the traded
   size. **The AMM-only plan is available only when the AMM eligibility prerequisites hold**
-  (`13_DATABASE_DESIGN.md` §2.7.2, E1–E8) — it is not unconditionally available, and the product
+  (`13_DATABASE_DESIGN.md` §2.7.2, E1–E12) — it is not unconditionally available, and the product
   must not say it is.
 - **There is no minimum AMM share.** A market maker that beats the AMM at the traded size may
   take 100% of an intent; forcing an inferior fill to satisfy a ratio would violate the

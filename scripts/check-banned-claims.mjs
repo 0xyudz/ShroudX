@@ -92,7 +92,7 @@ const RULES = [
     id: "B-06",
     pattern:
       /the AMM is always (available|executable)|always[- ]available path|AMM-only plan is always available/i,
-    why: "AMM availability is conditional on E1–E8 and E7 fails today, so AMM-only is unselectable for every market (R3-06).",
+    why: "AMM availability is conditional on E1–E12 and E7 fails today, so AMM-only is unselectable for every market (R3-06, R4-08).",
   },
   {
     id: "B-07",

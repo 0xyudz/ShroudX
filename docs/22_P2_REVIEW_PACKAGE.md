@@ -85,12 +85,12 @@ PASS  N-13 drop the owner_wallet purge pairing CHECKs exit=1 (want non-zero)
 PASS  N-14 drop the baseline_state payload/reason pairing  exit=1 (want non-zero)
 PASS  unmutated schema still passes                   exit=0 (want 0)
 
-PASS: 16/16 schema negative controls behaved correctly.
+PASS: 31/31 schema negative controls behaved correctly.
 ```
 
 **What this proves:** the DDL is valid Postgres, applies top-to-bottom in document order, every FK
 resolves, the stated constraints exist, and 79 behavioural assertions about those constraints hold.
-The 16 negative controls prove the validator is capable of detecting a removed guarantee — a gate
+The 31 negative controls prove the validator is capable of detecting a removed guarantee — a gate
 that has never been observed to fail is not evidence.
 
 **The negative controls fail for the right reason.** The harness does not merely check for a
@@ -632,7 +632,7 @@ when written?", which is the weakest of the four questions.
 | **`intents` + `intent_secrets` split** (was `trading_intents`)                 | Makes the retention policy executable (§3.6)                                                                                                                                                                                                                   |
 | **`intent_commitments` added (permanent)**                                     | The salt cannot live in the row the retention job deletes. One row cannot have two retention rules (§3.6.1); `ON DELETE RESTRICT` + no delete path + append-only trigger (§3.6.2)                                                                              |
 | **`market_state_snapshots` added**                                             | The baseline's _inputs_ (reserves, `last_accrual_ts`, `l_eff`, slot) had nowhere to live. Quoting from a mutable cache is the defect behind F-05. Immutable, slot-addressed, FK'd from `rfq_sessions`. **Does not make exact quoting possible** — that is OQ-1 |
-| **`state_transitions` + 6 triggers added**                                     | The only mechanism that can enforce transition legality (§3.4); 3 transition triggers + 3 `reject_mutation()` append-only triggers (§3.5.1)                                                                                                                    |
+| **`state_transitions` + 13 triggers added**                                    | The only mechanism that can enforce transition legality (§3.4); 3 transition triggers + 3 `reject_mutation()` append-only triggers (§3.5.1)                                                                                                                    |
 | **`receipt_verifications` added**                                              | Resolves append-only vs mutable verification (§3.5)                                                                                                                                                                                                            |
 | **`routing_decision_legs` added**                                              | Binds exact `quote_id`s and per-leg amounts relationally; `chosen_plan_json` cannot be a foreign key. Also enforces **at most one AMM leg per decision** via a partial unique index                                                                            |
 | **`quotes.superseded_by` self-FK added**                                       | Explicit supersession chain (§3.2)                                                                                                                                                                                                                             |
@@ -682,7 +682,7 @@ representable state that must never occur.
 
 The prerequisites for an AMM leg were spread across `ADR-0004` §7.3, `ADR-0008` §8 and prose in
 `11_SYSTEM_ARCHITECTURE.md`, and they disagreed. They now live in exactly one place,
-**`13_DATABASE_DESIGN.md` §2.7.2 (E1–E8)**, and every other document references that table rather
+**`13_DATABASE_DESIGN.md` §2.7.2 (E1–E12)**, and every other document references that table rather
 than restating it. **E7 (an exact quote primitive) is not satisfied today**, so AMM-only is not
 available for any market — see §4.1.2.
 
@@ -763,7 +763,7 @@ written.**
 - [ ] §3.8 `capacity_raw` removal and the disclosed concurrent-exposure gap
 - [ ] §3.9 positive-amount constraints and the expiry-is-not-a-constraint position
 - [ ] §4.1 / §4.1.1 **(R3-05, R3-06)** the explicit baseline-state columns and the single canonical
-      E1–E8 prerequisite list, and §4.1.2 that **no route is produced today**
+      E1–E12 prerequisite list, and §4.1.2 that **no route is produced today**
 - [ ] §5 the breaking `trading_intents` → `intents` + `intent_secrets` + `intent_commitments` rewrite
       (no production data exists)
 - [ ] §7 P2-Q1…P2-Q9 acknowledged as open, not silently decided
@@ -772,7 +772,7 @@ written.**
 
 - It does **not** authorise writing `drizzle/0000_init.sql`. That is a separate step.
 - It does **not** close OQ-1, OQ-7, OQ-8, OQ-9 or any P2-Q.
-- It does **not** promote any evidence tier. The validator's 79 assertions and 16 controls are
+- It does **not** promote any evidence tier. The validator's 119 assertions and 31 controls are
   **T3** (executed test + negative control) for _schema_ properties only. Nothing here is an
   on-chain claim and no transaction has been submitted or confirmed.
 - It does **not** approve ADR-0006, ADR-0004 or ADR-0008. Those are `ADOPTED (pending review)` and

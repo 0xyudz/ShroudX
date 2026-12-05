@@ -515,8 +515,8 @@ marked approved without explicit review (`docs/26_DECISION_LOG.md` §4). The pre
 | 0009 | In-process jobs, no broker in v1                                                | ADOPTED (pending review)     |
 
 **Revision 4 did not change any status either.** No ADR moved toward approval, no open question was
-closed, and no evidence tier was promoted. Ten findings were reproduced and corrected across eleven
-documents; the schema layer gained **40 assertions and 15 negative controls**, and the banned-claim
+closed, and no evidence tier was promoted. Ten findings were reproduced and corrected across **27
+changed files**; the schema layer gained **41 assertions and 15 negative controls**, and the banned-claim
 gate gained 5 rules and 15 fixtures. That is more testing of the design and narrower claims about
 what it protects — **not more of the system**. The application layer is exactly as empty as it was,
 and **R4-08 is recorded as `Open`** rather than closed, because a corrected document is not a proven

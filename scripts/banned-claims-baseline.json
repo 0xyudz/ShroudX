@@ -618,8 +618,8 @@
   {
     "file": "docs/26_DECISION_LOG.md",
     "rule": "B-06",
-    "text": "| W-016 | \"The AMM-only plan is always available, so the product works with zero market makers.\"                 | Eight prerequisites govern AMM eligibility and **E7 (an exact quote primitive) fails ",
-    "hash": "8299477f229ffda6",
+    "text": "| W-016 | \"The AMM-only plan is always available, so the product works with zero market makers.\" | Twelve prerequisites govern AMM eligibility and **E7 (an exact quote primitive) fails today**. The cl",
+    "hash": "2b38a30e42e3b14a",
     "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
   },
   {

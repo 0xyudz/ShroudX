@@ -38,7 +38,7 @@ prototype-pollution → RCE advisory. Both are gone (`SECURITY_STATUS.md` §1.1)
 **There is exactly one application test file.** Everything else here is either a script gate or a
 specification. Revision 3 added **no application test**: it added 24 schema assertions and 6
 negative controls (§1.0.1, §1.0.2), because the findings it responds to were about invariants the
-database can enforce. Revision 4 likewise added **no application test** — 40 assertions and 15
+database can enforce. Revision 4 likewise added **no application test** — 41 assertions and 15
 controls. The application-level tests that the privacy, routing and retention findings need are
 specified in `08_PRIVACY_MODEL.md` §9 as tests 15–22 and in `14_API_SPECIFICATION.md` §8 as contract
 tests 9–11, and **none of them exists** (§5). That gap is the single largest hole in this document

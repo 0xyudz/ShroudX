@@ -270,8 +270,7 @@ has never been executed. `IMPLEMENTATION_STATUS.md` §2.4.1, `TESTING_STATUS.md`
 `SECURITY_STATUS.md` §6, `02_TECHNICAL_DEBT.md` TD-20 and `26_DECISION_LOG.md` §5 all say so; no
 document implies otherwise.
 
-**Defects the validator found in revision 4 — eleven total across four revisions, four of them this
-round:**
+**Defects found in revision 4 — twelve total across four revisions, five of them this round:**
 
 8. **N-23 weakened a foreign key instead of dropping it**, leaving a syntactically invalid fragment.
    The control "passed" on a parse error rather than on the invariant. The harness now rejects a
@@ -285,6 +284,11 @@ round:**
 11. **`13_DATABASE_DESIGN.md` §2.8 claimed a `BEFORE UPDATE` immutability trigger that did not
     exist.** A prose-only guarantee. `quotes_terms_immutable` was written to make the claim true, and
     N-28 proves it is load-bearing.
+12. **Five documents and one full ADR table still asserted the superseded E1–E8 range** after the
+    first pass corrected the canonical table. Found by the §4.1 sweep, not by the gate. This is the
+    one defect on the list that **no automated check could have caught**: the validator tests the
+    DDL, and the claim gate tests withdrawn _phrasings_, and neither reads a cross-reference for
+    truth.
 
 ---
 
@@ -306,38 +310,83 @@ The review asked for consistency across `08`, `ADR-0006`, `13`, `14`, the receip
 3. **Baseline re-reviewed.** 155 entries, each with a reason true of that specific line. The gate
    fails on a new occurrence **and** on a stale entry, so it cannot rot into a list of permissions.
 
-**The gate found four of its own lines during this revision.** The four new withdrawal entries in
-`CHANGELOG.md`, the four `W-020…W-023` rows in `26_DECISION_LOG.md`, and three prose sentences in
-`SECURITY_STATUS.md` and `IMPLEMENTATION_STATUS.md` were each flagged as new violations on first
-write, because the retraction vocabulary sat on a _neighbouring_ line. They were reworded so each
-line carries its own retraction — **not** baselined and **not** silenced by widening the guard. That
-is the gate working: the obvious fix (add `--update`) would have taught exactly the habit the ratchet
-exists to prevent.
+**The gate found 19 of its own lines during this revision** — 15 reworded, 4 baselined as denials;
+§8.6 records the exact per-file breakdown. Every one was a case where the retraction vocabulary sat
+on a _neighbouring_ line. They were reworded so each line carries its own retraction — **not**
+silenced by widening the guard, and only 4 were baselined, each because the line is a **denial** of
+the claim rather than an assertion of it. The obvious fix (add `--update`) would have taught exactly
+the habit the ratchet exists to prevent.
 
+### 4.1 A consistency sweep found five documents the first pass missed
+
+After the first commit, a repository-wide sweep for every stale revision-3 figure found **five live
+documents still stating E1–E8** while `13` §2.7.2 defined E1–E12:
+
+| File                                | Stale statement                                                        |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `06_PRODUCT_REQUIREMENTS.md`        | the AMM-availability requirement cited `§2.7.2, E1–E8`                 |
+| `07_THREAT_MODEL.md`                | T-10: "available only when the baseline is `AVAILABLE` and E1–E8 hold" |
+| `10_FEATURE_ACCEPTANCE_CRITERIA.md` | two F5 rows: "Conditional on E1–E8"                                    |
+| `12_DOMAIN_MODEL.md`                | §7 prerequisite range, plus a pseudo-code comment                      |
+| `21_RESPONSIBILITY_MATRIX.md`       | "requires all of E1–E8"                                                |
+
+It also found **`ADR-0004` §4 still carrying the entire obsolete E1–E8 table** — including the wrong
+E5 ("can create **both** YES and NO ATAs, ~0.00204 SOL rent each") and an E4 that was not conditional
+on the trader being the market creator. That table had been contradicted by `13` §2.7.2 and
+`ADR-0008` §2.1 since the first pass, and by the time of the sweep it was the **only** place in the
+tree where the wrong ATA count still appeared as a live prerequisite. It is now E1–E12.
+
+**This is the finding worth recording, because it is the pattern this whole revision is about.** The
+first pass corrected the documents the review named, and updated the canonical table. It did **not**
+grep for every reference to the old range. Five documents and one full table were left asserting a
+superseded list, and a reader who opened `ADR-0004` §4 would have gotten the wrong answer from the
+most authoritative-looking table in the set. **Correcting the source of a fact does not correct its
+copies, and nothing in the toolchain checks that a cross-reference still points at a true statement.**
+
+The sweep also corrected two live counts (`SECURITY_STATUS.md` "42 markdown files" → 43;
+`22_P2_REVIEW_PACKAGE.md` "16 negative controls" → 31, "79 assertions" → 119, "6 triggers" → 13) and
+the B-06 rule's own `why` text, which still said E1–E8 — a stale range inside the gate that exists to
+catch stale claims.
+
+**What this does not fix.** The sweep was manual and pattern-based. It found the stale range because
+the string `E1–E8` is greppable; it cannot find a document that paraphrases the prerequisite list
+without naming the range. That limitation is unchanged and is stated in §6.
 ---
 
 ## 5. What changed, by category
 
-| Category                      | Count  | Notes                                                                                                                               |
-| ----------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Markdown documents revised    | **11** | `05`, `08`, `13`, `14`, `22`, `24`, `25`, `26`, `02`, `ADR-0004`, `ADR-0006`, `ADR-0008` — counted from `git status`, not estimated |
-| Markdown documents added      | **1**  | This report                                                                                                                         |
-| Root status documents revised | **5**  | `IMPLEMENTATION_STATUS.md`, `TESTING_STATUS.md`, `SECURITY_STATUS.md`, `CHANGELOG.md`, `docs/README.md`                             |
-| Scripts revised               | **3**  | `validate-schema.mjs`, `validate-schema.negtest.mjs`, `check-banned-claims.mjs`                                                     |
-| Data files revised            | **1**  | `banned-claims-baseline.json` (155 reviewed entries)                                                                                |
-| New schema tables             | **3**  | `domain_events_archive`, `audit_events_archive`, `retention_watermarks`                                                             |
-| New schema assertions         | **41** | 79 → 119                                                                                                                            |
-| New schema negative controls  | **15** | 16 → 31                                                                                                                             |
-| New claim-gate rules          | **5**  | B-11…B-15                                                                                                                           |
-| New claim-gate fixtures       | **15** | 17 → 32 (5 `mustStillHit`, 5 `mustNotHit`, plus baseline additions)                                                                 |
-| New decisions                 | **5**  | D-036…D-040                                                                                                                         |
-| New withdrawn claims          | **4**  | W-020…W-023                                                                                                                         |
-| New deferrals                 | **2**  | DF-011, DF-012                                                                                                                      |
-| New open questions            | **3**  | OQ-10, OQ-11, P2-Q10                                                                                                                |
-| New debt items                | **3**  | TD-18, TD-19, TD-20 (TD-15 narrowed)                                                                                                |
-| **New application tests**     | **0**  | **This is the gap. See §6.**                                                                                                        |
-| **New product code**          | **0**  | Phase order forbids it before architecture approval                                                                                 |
-| **New transactions**          | **0**  | No signature is claimed anywhere                                                                                                    |
+Every count below is derived from `git diff --name-only aa6576d` (the revision-3 tip) or from a run
+recorded in §8, not estimated. **27 files differ from revision 3.**
+
+**File inventory — reconciles to the 27 files that differ from revision 3:**
+
+| Category                     | Count  | Files                                                                                                                                                                              |
+| ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/*.md` revised          | **15** | `02`, `05`, `06`, `07`, `08`, `10`, `12`, `13`, `14`, `21`, `22`, `24`, `25`, `26`, `README` — the five in **bold** were found by the §4 consistency sweep, after the first commit |
+| ADRs revised                 | **3**  | `ADR-0004-settlement-composition`, `ADR-0006-partial-plaintext`, `ADR-0008-execution-routing`                                                                                      |
+| Root status documents        | **4**  | `IMPLEMENTATION_STATUS.md`, `TESTING_STATUS.md`, `SECURITY_STATUS.md`, `CHANGELOG.md`                                                                                              |
+| Markdown documents **added** | **1**  | `docs/28_REVISION_4_REPORT.md` (this file)                                                                                                                                         |
+| Scripts revised              | **3**  | `validate-schema.mjs`, `validate-schema.negtest.mjs`, `check-banned-claims.mjs`                                                                                                    |
+| Data files revised           | **1**  | `banned-claims-baseline.json` (155 reviewed entries)                                                                                                                               |
+| **Total files changed**      | **27** | 15 + 3 + 4 + 1 + 3 + 1 = 27                                                                                                                                                        |
+
+**Quantity of change — each figure re-derived in this revision:**
+
+| Category                     | Count  | Derivation                                                                                                             |
+| ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| New schema tables            | **3**  | `domain_events_archive`, `audit_events_archive`, `retention_watermarks` — validator prints `tables created (26)`       |
+| New schema assertions        | **41** | The rev-3 validator re-run against the rev-3 document prints `79 passed`; this tree prints `119 passed`. 119 − 79 = 41 |
+| New schema negative controls | **15** | `16/16` in rev 3 → `31/31` now                                                                                         |
+| New claim-gate rules         | **5**  | B-11…B-15                                                                                                              |
+| New claim-gate fixtures      | **15** | The rev-3 script re-run prints `17/17`; this tree prints `32/32`. 32 − 17 = 15                                         |
+| New decisions                | **5**  | D-036…D-040                                                                                                            |
+| New withdrawn claims         | **4**  | W-020…W-023                                                                                                            |
+| New deferrals                | **2**  | DF-011, DF-012                                                                                                         |
+| New open questions           | **3**  | OQ-10, OQ-11, P2-Q10                                                                                                   |
+| New debt items               | **3**  | TD-18, TD-19, TD-20 (TD-15 narrowed)                                                                                   |
+| **New application tests**    | **0**  | **This is the gap. See §6.**                                                                                           |
+| **New product code**         | **0**  | Phase order forbids it before architecture approval                                                                    |
+| **New transactions**         | **0**  | No signature is claimed anywhere                                                                                       |
 
 ---
 
@@ -345,19 +394,20 @@ exists to prevent.
 
 Ordered by how much it blocks.
 
-| #   | Gap                                                                                                                                                   | Blocks                                                                       | Open question / debt                      |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------- |
-| 1   | **No exact pm-AMM quote primitive.** `estimateSwapOutput` is `number`-typed and accrual-unaware and is banned as a substitute.                        | The AMM baseline (C1) → the split optimizer → **every route, incl. MM-only** | **OQ-1**                                  |
-| 2   | **No application tests for any R4 finding.** R4-06, R4-07 and R4-10 are _not_ database invariants; for those this revision has documentation only.    | Every privacy, provenance and purge claim in `08`/`ADR-0006`/`14`            | B9                                        |
-| 3   | **The E1–E12 prerequisite list is source-inspected, not executed.** A missed prerequisite is invisible until a settlement fails inside a composed tx. | Any claim that the prerequisite list is complete                             | **OQ-10**, **OQ-11**, TD-19, R4-08 `Open` |
-| 4   | **No production migration file.** The DDL has only ever run against PGlite.                                                                           | Any production-readiness claim                                               | TD-20                                     |
-| 5   | **No settlement implementation**, and no devnet transaction submitted or confirmed.                                                                   | Any E2/E3/E4 claim                                                           | TD-11                                     |
-| 6   | **The salt reader table is `T1`.** No route exists to test; the app role holds the privilege directly.                                                | Any claim that salt reads are audited                                        | `SECURITY_STATUS.md` §7.8                 |
-| 7   | **Analytics/export snapshots are outside the retention and erasure controls.**                                                                        | A complete erasure guarantee                                                 | TD-18                                     |
-| 8   | **Retention does not reach backups, WAL or replicas.**                                                                                                | A complete retention guarantee                                               | `20` §7.1                                 |
-| 9   | **The claim gate cannot catch a paraphrase, and covers `*.md` only.**                                                                                 | A _proof_ of cross-document consistency                                      | stated limit                              |
-| 10  | **The `E1–E12` evaluation is not stored per routing attempt**, so "why was this refused" is answerable only from logs.                                | Auditing a refusal after the fact                                            | P2-Q9                                     |
-| 11  | **No ADR is approved.** All are `ADOPTED (pending review)`.                                                                                           | Any implementation                                                           | independent review                        |
+| #   | Gap                                                                                                                                                                                                                                                                                                                                 | Blocks                                                                       | Open question / debt                      |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------- |
+| 1   | **No exact pm-AMM quote primitive.** `estimateSwapOutput` is `number`-typed and accrual-unaware and is banned as a substitute.                                                                                                                                                                                                      | The AMM baseline (C1) → the split optimizer → **every route, incl. MM-only** | **OQ-1**                                  |
+| 2   | **No application tests for any R4 finding.** R4-06, R4-07 and R4-10 are _not_ database invariants; for those this revision has documentation only.                                                                                                                                                                                  | Every privacy, provenance and purge claim in `08`/`ADR-0006`/`14`            | B9                                        |
+| 3   | **The E1–E12 prerequisite list is source-inspected, not executed.** A missed prerequisite is invisible until a settlement fails inside a composed tx.                                                                                                                                                                               | Any claim that the prerequisite list is complete                             | **OQ-10**, **OQ-11**, TD-19, R4-08 `Open` |
+| 4   | **No production migration file.** The DDL has only ever run against PGlite.                                                                                                                                                                                                                                                         | Any production-readiness claim                                               | TD-20                                     |
+| 5   | **No settlement implementation**, and no devnet transaction submitted or confirmed.                                                                                                                                                                                                                                                 | Any E2/E3/E4 claim                                                           | TD-11                                     |
+| 6   | **The salt reader table is `T1`.** No route exists to test; the app role holds the privilege directly.                                                                                                                                                                                                                              | Any claim that salt reads are audited                                        | `SECURITY_STATUS.md` §7.8                 |
+| 7   | **Analytics/export snapshots are outside the retention and erasure controls.**                                                                                                                                                                                                                                                      | A complete erasure guarantee                                                 | TD-18                                     |
+| 8   | **Retention does not reach backups, WAL or replicas.**                                                                                                                                                                                                                                                                              | A complete retention guarantee                                               | `20` §7.1                                 |
+| 9   | **Nothing checks that a cross-reference still points at a true statement.** The §4.1 sweep found five documents and a full ADR table asserting the superseded E1–E8 range; it found them by grepping the literal string. A paraphrase that never names the range would not be found, and no gate reads a cross-reference for truth. |
+| 10  | **The claim gate cannot catch a paraphrase, and covers `*.md` only.**                                                                                                                                                                                                                                                               | A _proof_ of cross-document consistency                                      | stated limit                              |
+| 11  | **The `E1–E12` evaluation is not stored per routing attempt**, so "why was this refused" is answerable only from logs.                                                                                                                                                                                                              | Auditing a refusal after the fact                                            | P2-Q9                                     |
+| 12  | **No ADR is approved.** All are `ADOPTED (pending review)`.                                                                                                                                                                                                                                                                         | Any implementation                                                           | independent review                        |
 
 **No item on this list is closed by this report.** Its purpose is to make the list complete and
 checkable, not to shorten it.
@@ -392,7 +442,11 @@ checkable, not to shorten it.
 - **Not** that the system is anonymous, untraceable, fully confidential, or trustless. Settlement is
   public on Solana; the backend decrypts; the operator is inside the trust boundary.
 - **Not** that the documents are now internally consistent. They are consistent **against the exact
-  withdrawn phrasings**, enforced by a gate that cannot catch a paraphrase.
+  withdrawn phrasings**, enforced by a gate that cannot catch a paraphrase. And they were **not**
+  internally consistent when the first pass of this revision was committed: five documents and one
+  full ADR table still asserted the superseded E1–E8 range until a manual sweep found them (§4.1,
+  §6 gap 9). The sweep is evidence that the first pass was incomplete, not evidence that the tree is
+  now consistent.
 - **Not** that any ADR is approved. **Nothing is approved until independently reviewed.**
 - **No `E4` claim exists.** No transaction has been submitted, simulated, or confirmed.
 
@@ -537,11 +591,66 @@ version; SHROUDX never calls `toBigIntLE()` on attacker-controlled buffers (`18_
 
 ### 8.6 Banned-claim check on the revision-4 prose
 
-The four new withdrawal entries in `CHANGELOG.md`, the four `W-020…W-023` rows in
-`26_DECISION_LOG.md`, and three prose sentences in `SECURITY_STATUS.md` / `IMPLEMENTATION_STATUS.md`
-were **each flagged as new violations on first write** and were **reworded**, not baselined. The gate
-reported `11 new, 0 stale` at that point; after the rewording it reports `0 new, 0 stale`. This is
-recorded because it is the gate doing its job on the very document that documents it.
+The gate was run after every prose edit, and it flagged **19 of this revision's own lines** across two
+rounds. None was silenced with `--update`; 15 were **reworded** so each line carries its own retraction
+vocabulary, and 4 were **baselined with a reviewed reason** because they are denials, not assertions.
+
+**Round 1 — 11 flagged, all reworded** (`11 new, 0 stale`):
+
+| File                       | Lines | What was wrong                                                    |
+| -------------------------- | ----- | ----------------------------------------------------------------- |
+| `CHANGELOG.md`             | 5     | The four withdrawal bullets plus the §4.3.7 reader-table sentence |
+| `docs/26_DECISION_LOG.md`  | 3     | The `W-020`/`W-021` table rows and process rule 9                 |
+| `SECURITY_STATUS.md`       | 2     | Two header sentences in the revision-4 corrections list           |
+| `IMPLEMENTATION_STATUS.md` | 1     | The `owner_wallet`-purge non-claim bullet                         |
+
+**Round 2 — 8 flagged while writing this report** (`8 new, 0 stale`): 4 reworded, 4 baselined. The
+four baselined lines are §7's `- **Not** that …` non-claim list, where the withdrawn phrase is the
+**object of a denial** rather than an assertion — the same category the revision-3 report's non-claim
+list is baselined under, with a reason that says so. Baselining them is correct; rewording them would
+have meant deleting the denial.
+
+**The lesson, recorded because it is the gate working on the document that documents it:** the first
+round's 11 failures were all cases where the retraction vocabulary sat on a _neighbouring_ line. The
+obvious fix — widen the `unless` guard — would have made the guard broad enough to swallow real
+assertions, which is exactly what the 5 `mustStillHit` fixtures exist to prevent. The second obvious
+fix — `--update` — would have taught the habit the ratchet exists to prevent. So the prose was changed
+instead. **A gate that fails on its own fix notes is a gate that is still working.**
+
+### 8.7 Clean-clone verification
+
+A working-tree `verify` can pass while a committed tree fails, if something is uncommitted or if the
+working tree is formatted differently from the index. So the exact CI sequence was executed against a
+**fresh clone** of the revision-4 commit:
+
+```
+$ git clone "D:\Hackathon Project\ShroudX" .scratch-clone
+Cloning into '.scratch-clone'...
+done.
+
+$ cd .scratch-clone && pnpm install --frozen-lockfile
+Done in 6.8s using pnpm v10.33.0                        (exit 0)
+
+$ pnpm run verify
+verify-deps: all dependency constraints satisfied.
+119 passed, 0 failed
+PASS: P2 schema applies and its invariants behave as documented.
+PASS: 31/31 schema negative controls behaved correctly.
+dependency-audit: OK    critical=0  high=1 (all allowlisted)  moderate=0  low=0
+banned-claim gate: 43 files, 155 hits, 155 baselined, 0 new, 0 stale.
+PASS: no new withdrawn-claim occurrence, and no stale baseline entry.
+PASS: the banned-claim gate fails when it should, for the stated reason.
+All matched files use Prettier code style!
+      Tests  22 passed (22)
+```
+
+**Exit code: 0.** The clone was of commit `fdf7248` (revision 4). Every count in §8.1–§8.5 reproduces
+identically in the clone, which is the point: the numbers in this report are properties of the
+committed tree, not of this working directory.
+
+**What this does not prove.** That GitHub Actions has run. It has not — there is no remote configured
+(B4). A local clone is the strongest available substitute for a CI run, and it is not the same thing as
+a CI run.
 
 ---
 
@@ -576,7 +685,7 @@ Each line is answerable from the documents, in this order.
 
 ## 10. Changed files
 
-**Documents (11):**
+**Documents — 15 `docs/*.md` + 3 ADRs revised, 1 new = 19 rows:**
 
 | File                                          | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Findings                   |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
@@ -591,7 +700,13 @@ Each line is answerable from the documents, in this order.
 | `docs/24_TRACEABILITY_MATRIX.md`              | §4.1 with all ten R4 rows; §7 recounted 105 → 115 with an `Open` bucket; §8 revision-4 file table; §9 gate counts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | all                        |
 | `docs/26_DECISION_LOG.md`                     | D-036…D-040; W-020…W-023; DF-011/DF-012; process rule 9; §5 rewritten (nothing `APPROVED`, three explicit non-assertions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | all                        |
 | `docs/02_TECHNICAL_DEBT.md`                   | TD-15 narrowed; TD-18/TD-19/TD-20 added                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | R4-08, R4-10               |
+| `docs/06_PRODUCT_REQUIREMENTS.md`             | §2 E1–E8 → E1–E12 in the AMM-availability requirement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | R4-08                      |
+| `docs/07_THREAT_MODEL.md`                     | T-10: the AMM-only alternative is available only when E1–E12 hold                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | R4-08                      |
+| `docs/10_FEATURE_ACCEPTANCE_CRITERIA.md`      | F5 rows: conditional on E1–E12, not E1–E8                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | R4-08                      |
+| `docs/12_DOMAIN_MODEL.md`                     | §7 AMM prerequisites E1–E12; §8 pseudo-code comment updated                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | R4-08                      |
+| `docs/21_RESPONSIBILITY_MATRIX.md`            | AMM-only plan requires all of E1–E12                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | R4-08                      |
 | `docs/22_P2_REVIEW_PACKAGE.md`                | Q7 wording: "field-level-redaction limit" (banned-claim B-12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | R4-10                      |
+| `docs/README.md`                              | Status header moved to "revised twice"; new revision-4 review-response index table; ADR list marked REVISED 4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | all                        |
 | `docs/28_REVISION_4_REPORT.md`                | **New.** This document                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | all                        |
 
 **Scripts and data (4):**
@@ -603,8 +718,12 @@ Each line is answerable from the documents, in this order.
 | `scripts/check-banned-claims.mjs`     | Rules B-11…B-15 with a narrow `unless` retraction guard; **32 self-test fixtures** in both directions                                                                      |
 | `scripts/banned-claims-baseline.json` | Regenerated to **155** reviewed entries, each with a reason true of that line                                                                                              |
 
-**Status documents (5):** `IMPLEMENTATION_STATUS.md`, `TESTING_STATUS.md`, `SECURITY_STATUS.md`,
-`CHANGELOG.md`, `docs/README.md` — all moved to revision-4 counts and revision-4 non-claims.
+**Status documents (4):** `IMPLEMENTATION_STATUS.md`, `TESTING_STATUS.md`, `SECURITY_STATUS.md`,
+`CHANGELOG.md` — all moved to revision-4 counts and revision-4 non-claims.
+
+**The arithmetic:** 18 revised documents (15 `docs/*.md` + 3 ADRs) + 1 new document + 4 status
+documents + 3 scripts + 1 data file = **27 files**, which is exactly what
+`git diff --name-only aa6576d` reports.
 
 ---
 
@@ -616,9 +735,9 @@ investigated and corrected. **One is still open, and it is recorded as open.**
 The pattern worth noticing is that **four of the ten findings were claims that were simply not true**,
 and none of them was a code defect — they were sentences in documents that a reviewer or a user would
 have relied on. The banned-claim gate exists because per-document fixing does not converge: revision 3
-corrected twelve documents and a sweep found ten more. Revision 4's four new rules caught seven of its
-own sentences during writing. That is the mechanism working, and it is still a spell-checker for known
-phrasings, not a proof of consistency.
+corrected twelve documents and a sweep found ten more. **Revision 4's four new rules flagged 19 of its
+own lines while it was being written** — 15 were reworded, 4 baselined as denials (§8.6). That is the
+mechanism working, and it is still a spell-checker for known phrasings, not a proof of consistency.
 
 The second pattern is that **two guarantees were prose that had never been implemented** — an
 immutability trigger and an after-success block — and both would have shipped as "we thought of that".
@@ -629,3 +748,12 @@ The third is that **R4-08 cannot be closed by this process at all.** A corrected
 not a proven one, and a trade that fails on a missing ATA inside a composed transaction costs the
 trader real lamports. It is the only `Open` row in the traceability matrix, and it will stay open until
 a devnet matrix runs.
+
+The fourth is the one this revision learned the hard way. **Correcting the canonical statement of a
+fact does not correct its copies.** The first pass fixed `13` §2.7.2 and `ADR-0008` §2.1 and left five
+documents and an entire `ADR-0004` §4 table still asserting E1–E8 — including the wrong "two ATAs" that
+R4-08 was specifically about. They were found by a manual grep for the old range, days after the
+"corrected" revision was committed, and **no gate in this repository would have caught them**: the
+validator tests DDL, and the claim gate tests withdrawn phrasings. A reader opening the wrong document
+would have gotten a confidently-stated, superseded answer, and the fact that the right answer existed
+elsewhere would not have helped. That is now gap 9 in §6, and it is unresolved.

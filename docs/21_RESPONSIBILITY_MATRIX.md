@@ -52,7 +52,7 @@ brief and would be the single largest security liability in the product.
 The instruction list is **plan-dependent**. There is no single list that holds for every trade —
 revision 3 corrected this section, which presented one fixed six-instruction transaction.
 
-**AMM-only plan** (requires all of E1–E8, `13_DATABASE_DESIGN.md` §2.7.2):
+**AMM-only plan** (requires all of E1–E12, `13_DATABASE_DESIGN.md` §2.7.2):
 
 ```
 ix 1  ComputeBudgetProgram.setComputeUnitLimit       (heavy path: 1.4M CU)

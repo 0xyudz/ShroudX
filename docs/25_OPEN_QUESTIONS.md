@@ -414,8 +414,8 @@ destructive migration. The documents say "append-only, no grant, trigger-enforce
 no accrual-correct quote either), so the distinction is **untestable** — no code path can produce one
 without the other. An enum value that cannot be reached is a value nobody can verify.
 
-The same question applies one level up: `13_DATABASE_DESIGN.md` §2.7.2 defines E1–E8, but the
-**evaluation of E1–E8 is not stored per routing attempt**. `baseline_reason` records the coarse cause;
+The same question applies one level up: `13_DATABASE_DESIGN.md` §2.7.2 defines E1–E12, but the
+**evaluation of E1–E12 is not stored per routing attempt**. `baseline_reason` records the coarse cause;
 it does not record which prerequisite failed, in what order they were checked, or what the observed
 values were. So "why was this intent refused" is answerable only from logs.
 
@@ -424,7 +424,7 @@ accept that two of them are currently indistinguishable in practice, and do **no
 prerequisite-evaluation table in v1.
 
 **Evidence required to close:** either OQ-1 closing (which would make the two causes genuinely
-distinct and testable), or a decision that per-attempt E1–E8 auditing is required, which would mean a
+distinct and testable), or a decision that per-attempt E1–E12 auditing is required, which would mean a
 new table and a new write path on the hot route.
 
 **Blocked while open:** any claim that a refused route is **fully auditable from the database**. It is

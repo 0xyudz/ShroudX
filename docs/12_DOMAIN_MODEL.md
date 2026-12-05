@@ -219,7 +219,7 @@ that omits the AMM leg is valid _only_ because an MM beat the AMM's own quote fo
 
 **Revision 3 (R3-05/R3-06) — the conditional that this paragraph used to omit.** The guarantee above
 holds only **when an AMM baseline exists**. A baseline requires all eight AMM eligibility
-prerequisites E1–E8 (`13_DATABASE_DESIGN.md` §2.7.2), and **E7 — an exact quote primitive — is not
+prerequisites E1–E12 (`13_DATABASE_DESIGN.md` §2.7.2), and **E7 — an exact quote primitive — is not
 satisfied today**, so in the current tree **no baseline can be computed and no plan of any kind is
 produced**. An intent can be **accepted** (step 1 above) but not routed; the router fails closed with
 `AMM_BASELINE_REQUIRED`. MM-only is **not** an escape hatch, because step 4's objective is defined
@@ -273,7 +273,7 @@ type DomainError =
   | { code: "MM_FLOOR_VIOLATED" }
   | { code: "BELOW_TRADER_MIN_OUT" }
   // Routing rejection codes — canonical set, ADR-0008 §8. `13_DATABASE_DESIGN.md`
-  // §2.7.2 is the single home of the E1–E8 prerequisites these map to.
+  // §2.7.2 is the single home of the E1–E12 prerequisites these map to.
   | { code: "AMM_BASELINE_REQUIRED" } // no usable baseline, incl. E7 (fails today, OQ-1)
   | { code: "BASELINE_STALE" } // baseline exists but aged out; re-quote
   | { code: "MARKET_NOT_EXECUTABLE" } // E1

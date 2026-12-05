@@ -14,8 +14,9 @@ evidence script behind it.
 (`domain_events_archive`, `audit_events_archive`, `retention_watermarks` added), 23 to **30** foreign
 keys and 6 to **13** triggers. The banned-claim gate grew from 10 to **15** rules, from 17 to **32**
 self-test fixtures and from 147 to **155** reviewed baseline entries. Ten review findings
-(R4-01…R4-10) were reproduced against the actual revision-3 tree and addressed across eleven
-documents. **No application code was added.** There is still no routing, settlement, retention job
+(R4-01…R4-10) were reproduced against the actual revision-3 tree and addressed across **27 changed
+files** — nineteen documents, three ADRs, four root status documents and four script/data files.
+**No application code was added.** There is still no routing, settlement, retention job
 runner, or API implementation — those remain blocked on review and on OQ-1.
 
 **What revision 4 did not change: no phase moved, no ADR was approved, no open question was closed,
