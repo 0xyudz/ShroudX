@@ -135,7 +135,8 @@ written); or anything about real concurrency (PGlite is single-connection — TD
 22. `strips RPC credentials and query parameters before logging`
 
 **The two routing-floor regression guards (7 and 8)** are the reason the count moved 21 → 22. Test 7
-asserts the routing config object has exactly the six approved keys and that no serialized config
+asserts the routing config object has exactly the six current keys (`toEqual`, so an added or removed
+key fails) and that no serialized config
 mentions a minimum share or a require-AMM-leg switch. Test 8 passes the **deleted** variable as
 `"true"` and asserts the parsed config contains no trace of it — a stale deployment that still sets
 it must not be silently honoured. Reintroducing either a share floor or the require-AMM-leg knob
