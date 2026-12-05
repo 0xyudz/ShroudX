@@ -9,9 +9,10 @@
     "node": ">=22 <25"
   },
   "scripts": {
-    "verify": "pnpm run verify:deps && pnpm run verify:schema && pnpm run verify:audit && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test",
+    "verify": "pnpm run verify:deps && pnpm run verify:schema && pnpm run verify:schema:negtest && pnpm run verify:audit && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test",
     "verify:deps": "node scripts/verify-deps.mjs",
     "verify:schema": "node scripts/validate-schema.mjs",
+    "verify:schema:negtest": "node scripts/validate-schema.negtest.mjs",
     "verify:audit": "node scripts/audit-deps.mjs",
     "typecheck": "pnpm -r run typecheck",
     "lint": "eslint .",

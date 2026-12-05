@@ -30,7 +30,6 @@ function validEnv(overrides: Record<string, string | undefined> = {}): Record<st
     SHROUDX_ROUTING_MIN_IMPROVEMENT_BPS: "0",
     SHROUDX_ROUTING_MAX_MM_QUOTES: "8",
     SHROUDX_ROUTING_MM_QUOTE_TTL_SECONDS: "45",
-    SHROUDX_ROUTING_REQUIRE_AMM_LEG: "false",
     SHROUDX_LOG_LEVEL: "info",
     SHROUDX_RATE_LIMIT_WINDOW_SECONDS: "60",
     SHROUDX_RATE_LIMIT_MAX_REQUESTS: "120",
@@ -46,20 +45,21 @@ describe("loadConfig", () => {
     expect(config.predict.programId).toBe("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
     expect(config.predict.collateralMint).toBe(DEVNET_MINT);
     expect(config.crypto.masterKeyVersion).toBe(1);
-    expect(config.routing.requireAmmLeg).toBe(false);
+    expect(config.routing.maxRequotes).toBe(2);
     expect(Object.isFrozen(config)).toBe(true);
     expect(Object.isFrozen(config.predict)).toBe(true);
-  });
-
-  it("parses boolean routing flags from strings", () => {
-    const config = loadConfig(validEnv({ SHROUDX_ROUTING_REQUIRE_AMM_LEG: "true" }));
-    expect(config.routing.requireAmmLeg).toBe(true);
   });
 
   it("coerces numeric strings to numbers", () => {
     const config = loadConfig(validEnv({ SHROUDX_ROUTING_MAX_MM_QUOTES: "16" }));
     expect(config.routing.maxMmQuotes).toBe(16);
     expect(typeof config.routing.maxMmQuotes).toBe("number");
+  });
+
+  it("bounds the re-route budget (ADR-0008 §6)", () => {
+    expect(loadConfig(validEnv({ SHROUDX_ROUTING_MAX_REQUOTES: "0" })).routing.maxRequotes).toBe(0);
+    expect(() => loadConfig(validEnv({ SHROUDX_ROUTING_MAX_REQUOTES: "6" }))).toThrow(ConfigError);
+    expect(() => loadConfig(validEnv({ SHROUDX_ROUTING_MAX_REQUOTES: "-1" }))).toThrow(ConfigError);
   });
 
   it("defaults split routing on and legs to 2 when unspecified", () => {
@@ -83,21 +83,32 @@ describe("loadConfig", () => {
     expect(() => loadConfig(validEnv({ SHROUDX_ROUTING_MAX_LEGS: "0" }))).toThrow(ConfigError);
   });
 
-  it("exposes no minimum-AMM-share knob (ADR-0008 supersedes the 25% floor)", () => {
-    // Regression guard: reintroducing a share floor must fail this test, not slip
-    // into a release. Routing policy is an optimizer, not a quota.
+  it("exposes no minimum-AMM-share knob and no require-AMM-leg knob (ADR-0008 §7)", () => {
+    // Regression guard: reintroducing a share floor OR a require-amm-leg switch
+    // must fail this test, not slip into a release. Routing policy is an
+    // optimizer, not a quota.
     const config = loadConfig(validEnv());
     const serialized = JSON.stringify(redactConfig(config)).toLowerCase();
     expect(serialized).not.toContain("minshare");
     expect(serialized).not.toContain("ammminshare");
+    expect(serialized).not.toContain("requireammleg");
     expect(Object.keys(config.routing)).toEqual([
       "minImprovementBps",
       "maxMmQuotes",
       "mmQuoteTtlSeconds",
       "maxLegs",
       "allowSplit",
-      "requireAmmLeg",
+      "maxRequotes",
     ]);
+  });
+
+  it("does not accept SHROUDX_ROUTING_REQUIRE_AMM_LEG at all", () => {
+    // ADR-0008 §7.1 deletes the variable rather than defaulting it off. A stale
+    // deployment that still sets it must not be silently honoured; the parsed
+    // config must contain no trace of it.
+    const config = loadConfig(validEnv({ SHROUDX_ROUTING_REQUIRE_AMM_LEG: "true" }));
+    expect(JSON.stringify(redactConfig(config))).not.toContain("equireAmmLeg");
+    expect(Object.keys(config.routing)).not.toContain("requireAmmLeg");
   });
 });
 

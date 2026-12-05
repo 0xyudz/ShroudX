@@ -101,10 +101,13 @@ export const envSchema = z
       .enum(["true", "false"])
       .default("true")
       .transform((v) => v === "true"),
-    SHROUDX_ROUTING_REQUIRE_AMM_LEG: z
-      .enum(["true", "false"])
-      .default("false")
-      .transform((v) => v === "true"),
+    // ADR-0008 §6: bounded re-route budget. A stale plan is re-routed, not failed.
+    SHROUDX_ROUTING_MAX_REQUOTES: z.coerce.number().int().min(0).max(5).default(2),
+
+    // NOTE: there is deliberately NO `SHROUDX_ROUTING_REQUIRE_AMM_LEG`.
+    // ADR-0008 §7.1 deletes it rather than defaulting it off: it is a minimum-AMM
+    // floor with extra steps, a configuration state the product must never enter.
+    // Do not reintroduce it without a superseding ADR.
 
     // Operational
     SHROUDX_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
@@ -180,7 +183,7 @@ export interface AppConfig {
     readonly mmQuoteTtlSeconds: number;
     readonly maxLegs: number;
     readonly allowSplit: boolean;
-    readonly requireAmmLeg: boolean;
+    readonly maxRequotes: number;
   };
   readonly observability: {
     readonly logLevel: "debug" | "info" | "warn" | "error";
@@ -242,7 +245,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       mmQuoteTtlSeconds: e.SHROUDX_ROUTING_MM_QUOTE_TTL_SECONDS,
       maxLegs: e.SHROUDX_ROUTING_MAX_LEGS,
       allowSplit: e.SHROUDX_ROUTING_ALLOW_SPLIT,
-      requireAmmLeg: e.SHROUDX_ROUTING_REQUIRE_AMM_LEG,
+      maxRequotes: e.SHROUDX_ROUTING_MAX_REQUOTES,
     }),
     observability: Object.freeze({ logLevel: e.SHROUDX_LOG_LEVEL }),
     rateLimit: Object.freeze({

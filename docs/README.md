@@ -2,8 +2,10 @@
 
 Codename only. The product name has **not** been approved.
 
-**Status: Phase 0–3 complete. No implementation code has been written.** Implementation
-begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6).
+**Status: Phase 0–3 complete; Phase 2 (architecture) revised in response to review. No
+implementation code has been written.** Implementation begins only after architecture approval
+(see `19_IMPLEMENTATION_ROADMAP.md` §6). **No document in this repository is `APPROVED`** — see
+`26_DECISION_LOG.md` §5.
 
 ## Phase 0 — Audit
 
@@ -13,7 +15,7 @@ begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6)
 | `01_EXISTING_ARCHITECTURE.md`           | The pre-existing system we depend on: PREDICT pm-AMM (34 instructions, 1 event, 55 errors) |
 | `02_TECHNICAL_DEBT.md`                  | Inherited platform debt, deliberate debt with repayment triggers, debt we refuse           |
 | `03_DEPENDENCY_AUDIT.md`                | Verified versions; the `@solana/web3.js` v3 trap; single-copy proof                        |
-| `04_SECURITY_FINDINGS.md`               | F-01…F-14 findings, R-01…R-12 product risks                                                |
+| `04_SECURITY_FINDINGS.md`               | F-01…F-15 findings, R-01…R-12 product risks                                                |
 | `05_INTEGRATION_VERIFICATION_PM_AMM.md` | Every external fact, its source, verified vs unverified                                    |
 
 ## Phase 1 — Requirements & threat model
@@ -34,7 +36,7 @@ begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6)
 | `12_DOMAIN_MODEL.md`          | Value objects, aggregates, state machines, routing & ranking rules |
 | `13_DATABASE_DESIGN.md`       | Full DDL, constraints, indexes, triggers, retention, recovery      |
 | `14_API_SPECIFICATION.md`     | Every endpoint, error codes, contract rules                        |
-| `15_SEQUENCE_DIAGRAMS.md`     | Auth, RFQ, settlement, receipt flows + the ranking spec            |
+| `15_SEQUENCE_DIAGRAMS.md`     | Auth, RFQ, settlement, receipt flows + the routing spec            |
 | `21_RESPONSIBILITY_MATRIX.md` | On-chain vs off-chain vs browser-crypto vs MM infra vs providers   |
 
 ## Phase 3 — Stack
@@ -49,15 +51,29 @@ begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6)
 | `22_P2_REVIEW_PACKAGE.md`      | **P2 approval request** — DDL, relationships, constraints, migration              |
 | `23_SPONSOR_REQUIREMENTS.md`   | **Verified sponsor bounty text** — the citation for every sponsor-driven decision |
 
+## Review response (revision 2)
+
+These three documents exist to make the review answerable. Read them together.
+
+| Doc                         | Contents                                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `24_TRACEABILITY_MATRIX.md` | Every review finding → the document that resolves it, with an evidence tier (E0–E4) per row              |
+| `25_OPEN_QUESTIONS.md`      | OQ-1…OQ-9, P2-Q1…P2-Q6 — what is undecided, what evidence closes it, what is blocked while it stays open |
+| `26_DECISION_LOG.md`        | D-001…D-026, W-001…W-012 (withdrawn claims, kept so they cannot return), DF-001…DF-007 (deferrals)       |
+
+**Evidence tiers** used throughout: **E0** design assumption · **E1** source/IDL/package
+inspection · **E2** compiled message · **E3** simulation · **E4** confirmed on-chain.
+**No E4 evidence exists anywhere in this project.**
+
 ## ADRs
 
 `adr/ADR-0001` modular monolith · `ADR-0002` web3.js v1 path · `ADR-0003` PGlite/Postgres ·
-`ADR-0004` settlement composition (revised, pending review) ·
-`ADR-0005` privacy construction · `ADR-0006` partial plaintext ·
-`ADR-0007` MM authentication · `ADR-0008` execution routing (revised, pending review) ·
+`ADR-0004` settlement composition (**REVISED 2, not approved**) ·
+`ADR-0005` privacy construction · `ADR-0006` sensitive-data inventory (**REVISED 2, not approved**) ·
+`ADR-0007` MM authentication · `ADR-0008` execution routing (**REVISED 2, not approved**) ·
 `ADR-0009` jobs
 
-## Live status documents (created at implementation start)
+## Live status documents
 
 `CHANGELOG.md` · `IMPLEMENTATION_STATUS.md` · `TESTING_STATUS.md` · `SECURITY_STATUS.md` ·
-`TECHNICAL_DEBT.md`
+`TECHNICAL_DEBT.md` (canonical copy at `docs/02_TECHNICAL_DEBT.md`)

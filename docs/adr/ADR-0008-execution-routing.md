@@ -1,354 +1,449 @@
-# ADR-0008 (REVISED) — Execution routing: a constrained optimizer, not a percentage floor
+# ADR-0008 (REVISED 2) — Execution routing: a constrained optimizer with explicit quote contracts
 
-**Status:** **SUPERSEDES the original ADR-0008. NOT APPROVED — pending review.**
+**Status:** **NOT APPROVED — pending review.** Supersedes the original ADR-0008 (the 25% floor)
+and revision 1.
 **Date:** 2026-12-05
-**Superseded decision:** _"every settlement plan must route at least `AMM_MIN_SHARE_BPS`
-(default 2500) of the input notional through `pm_amm::swap`."_
-**Rejected by the product owner** as an arbitrary constraint that can force a worse fill.
+**Sponsor requirement:** verified in `docs/23_SPONSOR_REQUIREMENTS.md`. **No percentage, ratio or
+share requirement exists.** The 25% floor is not reintroduced in any form.
+
+**Corrections in this revision (each responds to a review finding):**
+
+| #   | Finding                                                                                                                    | Where  |
+| --- | -------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 1   | `SHROUDX_ROUTING_REQUIRE_AMM_LEG` removed entirely — not defaulted off, **removed**                                        | §7     |
+| 2   | A quote with one input/output pair does **not** authorise arbitrary partial fills; the router must not prorate             | §4     |
+| 3   | "Provably optimal" withdrawn; replaced by a conditional proof + bounded exhaustive verification                            | §5     |
+| 4   | Quote freshness defined at all four lifecycle stages                                                                       | §6     |
+| 5   | C4 corrected: AMM leg fields are nullable for MM-only; baseline stays mandatory                                            | §2, §9 |
+| 6   | The claim that the baseline is "independently verifiable on-chain" is withdrawn until the evidence is bound to the receipt | §9.2   |
+| 7   | Multiple MM legs stay out of v1                                                                                            | §10    |
 
 ---
 
-## 1. Why the original decision was rejected
+## 1. Why the original decision was rejected (retained)
 
-The original ADR rested on a sponsor requirement it never verified. It has now been verified,
-and the requirement it assumed **does not exist**.
+The original ADR required ≥25% of every intent's notional to route through `pm_amm::swap`. It
+rested on a sponsor requirement that was never verified. It has now been verified
+(`23_SPONSOR_REQUIREMENTS.md`) and **the requirement does not exist**. The bounty asks for the
+pm-AMM to be "a core part of the product, not a side feature or a mock", and judges "fees
+generated on the pm-AMM" — with no ratio of any kind.
 
-### 1.1 What the sponsor bounty actually says
+Independently of the bounty, a floor is wrong: it deliberately executes worse than an available
+better quote, and it turns the router's objective into a policy engine whose "best execution"
+claim becomes unfalsifiable.
 
-**The full verified text, the verbatim quotes and the negative finding are recorded in
-`docs/23_SPONSOR_REQUIREMENTS.md`.** That file is the citation of record; this section is the
-summary.
-
-Source (fetched 2026-12-05, primary): `hackathons.solana.com/hackathons/perps-and-prediction-markets`,
-bounty _"Best use of the pm-AMM by PREDICT — Spark — $1,000"_.
-
-> "Build a product that uses the $PREDICT pm-AMM as a core part of how it works."
-> **Eligibility:** "The pm-AMM must be a core part of the product, not a side feature or a mock.
-> Working code with a public repo and a short demo."
-> **Judging criteria:** Traction (biggest weight — "number of users, trades, volume, and **fees
-> generated on the pm-AMM**"); Why the pm-AMM; Narrative; **Depth of pm-AMM integration**;
-> Product today; Standalone potential.
-
-**There is no percentage, ratio, share, or minimum-volume requirement anywhere in the bounty.**
-The original ADR's premise — that a floor was needed to satisfy the sponsor — was invented. The
-requirement is _architectural depth_, judged qualitatively, plus on-chain fees.
-
-Two further facts matter and are easy to miss:
-
-1. The prize is **a $1,000 investment, not a grant**, and "if no submission meets the eligibility
-   bar, no winner will be selected." It is also funded by a treasury futarchy proposal, i.e. it is
-   discretionary — not a spec we can engineer to deterministically.
-2. **Traction is the biggest weight**, measured in on-chain pm-AMM volume and fees. A floor that
-   degrades fills would _reduce_ the metric being judged. The floor was not merely unnecessary; it
-   was mildly counter-productive against the stated criteria.
-
-**Process rule (from `23_SPONSOR_REQUIREMENTS.md` §6):** a claim of the form "the sponsor requires
-X" must be quotable there before it may justify a design decision. This ADR exists because that
-rule was violated once.
-
-### 1.2 Why a floor is wrong on the merits, independent of the bounty
-
-- It is **not incentive-compatible with the user**. The product's promise is best execution under
-  the trader's constraints. A floor deliberately executes worse than an available better quote.
-- It is **not a real guarantee**. `AMM_MIN_SHARE_BPS` constrained _notional routed_, not _fees
-  generated_ or _integration depth_. An implementation could satisfy it and still be decorative.
-- It **distorts the split logic**: the router would reduce a good MM fill to hit a number, which
-  means the router's objective is no longer the trader's outcome — it becomes a policy engine.
-  Mixing a policy constraint into an optimizer is how "best execution" claims become unfalsifiable.
-
-**Decision: no percentage constraint exists anywhere in the routing path.** This ADR defines what
-replaces it.
+**There is no `AMM_MIN_SHARE_BPS` anywhere in this design, and there must never be one.**
 
 ---
 
-## 2. What "PREDICT as a core part" means without a floor
+## 2. What "pm-AMM is core" means without a floor
 
-The sponsor's real requirement — depth of integration — is met by making the pm-AMM the
-**pricing substrate and the guaranteed counterparty**, not by forcing a share of flow. Five
-mechanically-checkable properties:
+Five mechanically-checkable properties. **C4 is corrected in this revision.**
 
-| #   | Property                                                                              | Why it is not decorative                                                                             | How it is verified                                                                                  |
-| --- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| C1  | **Every intent is priced against the AMM.** No MM-only intent may skip the AMM quote. | The AMM is the reference price for 100% of flow, including flow the AMM does not win.                | Router rejects any plan lacking a fresh `quoteSwap` baseline (typed error `AMM_BASELINE_REQUIRED`). |
-| C2  | **An MM fill must beat the AMM at that size**, or it is discarded.                    | The AMM is the incumbent that every MM quote is measured against; the AMM's real curve sets the bar. | `out_mm > out_amm` strictly, evaluated on executable amounts (§4).                                  |
-| C3  | **The AMM is always executable as the counterparty of last resort.**                  | The product functions with zero market makers. MMs are an optimization, never a dependency.          | AMM-only path is the default route and is covered by its own integration test.                      |
-| C4  | **Every receipt exposes the AMM leg and the improvement over it.**                    | The claim "we improve on the AMM" is falsifiable on-chain by anyone.                                 | `receipts.amm_in_raw`, `amm_out_raw`, `price_improvement_raw` (all NOT NULL).                       |
-| C5  | **Split execution re-quotes the AMM at the residual size**, using the curve.          | Proves the integration is a real CFMM integration, not a linear "AMM = fixed price" stub.            | Split planner calls `quoteSwap` per candidate split point; golden test against the curve.           |
+| #      | Property                                                                                                                                                                          | Verification                                                                                                                                            |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **C1** | **Every intent is priced against the AMM.** No route may be produced without a fresh AMM baseline for the full input size.                                                        | Router rejects with `AMM_BASELINE_REQUIRED`; `routing_decisions.amm_baseline_out_raw NOT NULL`; `rfq_sessions.amm_baseline_out_raw NOT NULL`            |
+| **C2** | **An MM fill must beat the AMM at the traded size**, or it is discarded.                                                                                                          | `mm_out(x) > amm_out(x)` strictly, on integer base units, at the actual fill size `x`                                                                   |
+| **C3** | **The AMM is always executable as counterparty of last resort.** The product works with zero market makers.                                                                       | AMM-only is a candidate in every route; covered by its own integration test                                                                             |
+| **C4** | **Every receipt records the AMM baseline and the improvement over it** — _whether or not the AMM executed_. The AMM leg fields themselves are **NULL when the plan was MM-only**. | `receipts.amm_baseline_out_raw NOT NULL`; `receipts.amm_in_raw`/`amm_out_raw` **nullable**, with `CHECK ((amm_in_raw IS NULL) = (amm_out_raw IS NULL))` |
+| **C5** | **Split sizing re-quotes the AMM at the residual size**, using the curve — never a linear price.                                                                                  | Split planner calls the AMM quote primitive per candidate `x` (§4.3)                                                                                    |
 
-C1–C5 are what the original ADR was trying to buy with a number. They are stronger, because each
-is a property of the code rather than an accounting ratio that can be satisfied superficially.
+**C4, stated precisely** (this is the correction): an MM-only settlement has **no AMM leg**. The
+schema must be able to represent that. What is mandatory is the **baseline** — what the AMM would
+have returned for the full size — because that is what makes the improvement claim checkable and
+what proves the MM earned the flow.
 
-**Honest consequence, stated up front:** with no floor, a sufficiently competitive market maker can
-take **100% of a given intent**. That is the correct outcome for the trader and it is disclosed in
-the UI and in `08_PRIVACY_MODEL.md`/`09_TRUST_ASSUMPTIONS.md`. We do not hide it, and we do not
-claim the AMM is in every transaction. Claiming otherwise would be false.
+**Honest consequence, stated up front:** a competitive MM can take **100% of an intent**. That is
+correct for the trader. The product must not claim the AMM is in every transaction.
 
 ---
 
-## 3. Model: the routing problem
+## 3. The routing problem
 
-### 3.1 Intent (what the trader wants)
+### 3.1 Intent
 
 ```
 Intent = { market, outcome ∈ {yes,no}, side ∈ {buy,sell},
            amount_raw, min_out_raw, slippage_bps, expires_at }
 ```
 
-The trader's **input token** and **output token** are derived, not stored:
+Input/output tokens are derived (ADR-0004 §2). `amount_raw` is in the input token; `min_out_raw`
+in the output token. `min_out_raw` is **never** revealed to a market maker.
 
-| outcome | side | input token | output token |
-| ------- | ---- | ----------- | ------------ |
-| yes     | buy  | USDC        | YES          |
-| yes     | sell | YES         | USDC         |
-| no      | buy  | USDC        | NO           |
-| no      | sell | NO          | USDC         |
-
-`min_out_raw` is denominated in the **output token** and is the trader's hard floor. It is never
-revealed to a market maker (`08_PRIVACY_MODEL.md` §2).
-
-### 3.2 Candidate legs
-
-Two leg kinds, both normalized to the same shape:
+### 3.2 Normalised leg shape
 
 ```
 LegQuote = {
   kind: "amm" | "mm",
-  source_id,                     // null for AMM; mm_id for MM
-  in_amount_raw,                 // input token consumed by this leg
-  out_amount_raw,                // output token produced, NET of that leg's fees
-  fee_raw,                       // fees taken inside the leg (informational)
-  valid_until,                   // absolute expiry
-  executable: boolean,           // see §5
+  source_id,                      // null for AMM; mm_id for MM
+  in_amount_raw,                  // input consumed by this leg
+  out_amount_raw,                 // output produced, NET of this leg's fees
+  fee_raw,                        // informational
+  valid_until,                    // absolute expiry (see §6)
+  fill_contract,                  // MM only — see §4
+  executable: boolean,
   reject_reason?: RouteRejectReason,
 }
 ```
 
-- **AMM leg** — produced _only_ by `quoteSwap()`/`marketState()` from the vendored official
-  helpers at the current `lastAccrualTs`. Quoting stored reserves directly is forbidden (F-05:
-  over-promises 15–80% and fails with `SlippageExceeded (6007)`).
-- **MM leg** — produced from a verified, signed MM quote. Direction is expressed from the
-  **market maker's** perspective (`mm_gives`, `mm_receives`) and must satisfy the compatibility
-  matrix in §5.2. The MM leg's `out_amount_raw` is what the trader receives from the MM.
+- **AMM leg** — produced only by the exact AMM quote primitive. Float "preview" helpers are
+  forbidden (`ADR-0004` §11). Direction-dependent fee handling per `ADR-0004` §3.
+- **MM leg** — produced from a verified, signed quote whose terms are enumerated in §4.
 
 ### 3.3 Direction compatibility (a filter, not a heuristic)
 
-The intent's output token must be what the MM **gives**, and the intent's input token must be what
-the MM **receives**. Any other combination is rejected as `INCOMPATIBLE_DIRECTION`. This prevents
-the pathological case where a split would have the trader both buying and selling the same outcome
-in one transaction (a self-cross that pays two spreads for zero position change).
+The intent's output token must be what the MM **gives**, and the intent's input what the MM
+**receives**. Any other combination → `INCOMPATIBLE_DIRECTION`. This prevents a self-cross that
+pays two spreads for zero position change.
 
-| intent   | acceptable MM leg (`mm_gives` → `mm_receives`) | rejected examples                          |
-| -------- | ---------------------------------------------- | ------------------------------------------ |
-| buy YES  | YES → USDC                                     | USDC → YES (MM also buying YES), NO → USDC |
-| sell YES | USDC → YES                                     | YES → USDC                                 |
-| buy NO   | NO → USDC                                      | USDC → NO, YES → USDC                      |
-| sell NO  | USDC → NO                                      | NO → USDC                                  |
+| intent   | acceptable MM leg (`mm_gives` → `mm_receives`) | rejected              |
+| -------- | ---------------------------------------------- | --------------------- |
+| Buy YES  | YES → USDC                                     | USDC → YES, NO → USDC |
+| Sell YES | USDC → YES                                     | YES → USDC            |
+| Buy NO   | NO → USDC                                      | USDC → NO, YES → USDC |
+| Sell NO  | USDC → NO                                      | NO → USDC             |
 
 ---
 
-## 4. Objective and algorithm
+## 4. The split-quote contract (the substantive correction)
 
-### 4.1 Objective
+### 4.1 The defect this fixes
 
-Maximize the trader's **net output**, subject to hard constraints:
+Revision 1 assumed a quote of _"960,000 YES for 1,000,000 USDC"_ could be prorated: fill 400,000
+USDC and receive `400,000 × 0.96 = 384,000` YES. **That is an assumption the quote does not
+authorise.** A single `(in, out)` pair is one point. It says nothing about:
+
+- whether the MM will accept a **different** size at all;
+- what price applies at a different size (for an MM with inventory and risk, it is generally
+  **not** linear);
+- whether the output should be rounded up, down, or refused at fractional base units.
+
+Prorating a point quote is how a router silently manufactures an execution the counterparty never
+agreed to. The MM would then either refuse to co-sign (trade fails after the trader has committed
+UI time) or — worse — co-sign and deliver less than the router promised.
+
+**Rule: the router may only use fills the signed quote explicitly authorises.**
+
+### 4.2 Signed quote terms
+
+Every MM quote carries these fields, all covered by the Ed25519 signature (ADR-0007):
+
+| Field                                  | Type                 | Meaning                                                                                |
+| -------------------------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| `mm_gives`, `mm_receives`              | `{mint, amount_raw}` | The token pair and the **exact** amounts at the quoted size                            |
+| `max_in_raw`                           | u64                  | Largest input the MM will accept                                                       |
+| `min_fill_in_raw`                      | u64                  | Smallest input the MM will accept (0 = no floor)                                       |
+| `fill_mode`                            | enum                 | `ALL_OR_NOTHING` \| `PARTIAL_LINEAR` — see §4.3                                        |
+| `price_num`, `price_den`               | u64                  | Required when `fill_mode = PARTIAL_LINEAR`. Output per unit input as an exact rational |
+| `rounding`                             | enum                 | `FLOOR` (only value in v1) — output rounds **down**                                    |
+| `fee_bps`                              | u16                  | MM's own fee, **already included** in `price_num/price_den`; informational for display |
+| `valid_until`                          | i64                  | Absolute unix timestamp (§6)                                                           |
+| `min_out_floor_raw`                    | u64                  | MM's own floor: it will not sign a settlement paying the trader less than this         |
+| `nonce`, `rfq_id`, `intent_commitment` | —                    | Replay binding (ADR-0007)                                                              |
+
+### 4.3 The two fill modes
+
+**`ALL_OR_NOTHING`** — the MM fills exactly `max_in_raw`, or not at all.
 
 ```
-maximize   Σ_legs out_amount_raw
-subject to Σ_legs in_amount_raw  = intent.amount_raw        (exact fill, no dust)
-           Σ_legs out_amount_raw ≥ intent.min_out_raw       (trader's floor)
-           ∀ leg: now ≤ leg.valid_until ≤ intent.expires_at
-           ∀ leg: leg.executable = true
-           |legs| ≤ routing.max_legs                        (config, default 2)
+authorised(x) ⟺ x == max_in_raw
+out(x)        = out_amount_raw            (the quoted amount, exactly)
 ```
 
-**No term in the objective rewards routing to the AMM.** That is the entire point of this ADR: the
-AMM earns flow by being competitive, and it is competitive often because it is the only
-counterparty that always exists.
+The router **must not** construct a split with this quote. It may only use it as an MM-only plan
+(if `max_in_raw == amount_raw`) or discard it.
 
-### 4.2 Candidate enumeration (v1)
-
-The feasible set is small and enumerated exhaustively — no heuristic, so the result is provably
-optimal within the enumerated set:
-
-1. **AMM-only** — always present (C1/C3).
-2. **MM-only**, one per eligible quote — only if the quote covers the full size.
-3. **AMM + one MM** (split) — only if `routing.allow_split` and the MM quote's max size is
-   `0 < mm_size < amount_raw`. Multiple MM legs are **out of scope for v1** (§8).
-
-### 4.3 Split sizing must use the curve, not a constant price
-
-Because pm-AMM is a CFMM, the AMM's _marginal_ output per unit input worsens with size. A split of
-`x` to the MM leaves `amount_raw − x` for the AMM, whose output must be re-quoted at that size:
+**`PARTIAL_LINEAR`** — the MM authorises any size in `[min_fill_in_raw, max_in_raw]` at a
+committed rate, with declared rounding.
 
 ```
-out_total(x) = mm_out(x) + quoteSwap(amount_raw − x).out
+authorised(x) ⟺ min_fill_in_raw ≤ x ≤ max_in_raw
+out(x)        = floor(x × price_num / price_den)        // integer, floor, ≤ 1 unit conservative
 ```
 
-The router solves this on the real curve. For a fixed-price MM quote `mm_out(x) = p · x`, the
-optimum is where the AMM's marginal price equals `p`; the router finds it by evaluating
-`quoteSwap` at candidate residuals (bounded bisection over integer base units, deterministic
-tie-break: prefer the smaller AMM leg on ties, then the lower `mm_id` lexicographically).
+This is an **explicit, signed authorisation** to fill any size in the range — not an inference from
+a point quote. The MM has committed to the rate, including its fee.
 
-**Do not** approximate the AMM as a linear price for split sizing. That is exactly the F-05 bug in
-a different disguise, and it produces plans that revert with `SlippageExceeded`.
+### 4.4 Router obligations
 
-### 4.4 Determinism
+| Obligation                                                        | Enforcement                                                                                         |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Never prorate an `ALL_OR_NOTHING` quote                           | `authorised(x)` is a hard predicate; a candidate failing it is rejected `QUOTE_FILL_NOT_AUTHORIZED` |
+| Never fill below `min_fill_in_raw` or above `max_in_raw`          | Same predicate                                                                                      |
+| Use the **signed** rate, never a derived one                      | `out(x)` computed only from `price_num/price_den`                                                   |
+| Respect declared rounding                                         | `FLOOR` only; the router must not round up to hit `min_out_raw`                                     |
+| Reject if the MM's `min_out_floor_raw` exceeds what the plan pays | `MM_FLOOR_VIOLATED`                                                                                 |
 
-Given the same inputs (intent + quote set + market state), the router **must** return the same
-plan. All ties are broken by a total order: higher `out_amount_raw` → larger AMM notional → lower
-`source_id`. Determinism is required so a routing decision can be replayed in a dispute and
-verified by a third party.
+**Every rejected candidate is recorded** with its typed reason — never silently dropped.
 
-### 4.5 Worked example (illustrative arithmetic, not a test fixture)
+### 4.5 Rounding, stated honestly
 
-Intent: buy YES, `amount_raw = 1,000,000` (1.000000 USDC), `min_out_raw = 900,000`.
-
-| candidate       | composition                        | `out_amount_raw`            | feasible                        |
-| --------------- | ---------------------------------- | --------------------------- | ------------------------------- |
-| AMM-only        | 1,000,000 → AMM                    | 950,000                     | ✅ baseline                     |
-| MM-only         | 1,000,000 → MM @ 0.96              | 960,000                     | ✅ beats baseline by 100 bps    |
-| split           | 400,000 → MM @ 0.96, 600,000 → AMM | 384,000 + 574,000 = 958,000 | ✅ but < MM-only                |
-| MM-only (worse) | 1,000,000 → MM @ 0.94              | 940,000                     | ❌ loses to baseline → rejected |
-
-Winner: **MM-only, 960,000**. The AMM leg is absent from the settlement — and that is the correct
-answer. The AMM still did its job: it priced the intent and set the bar the MM had to clear.
+`FLOOR` means the trader can lose up to **< 1 base unit** per MM leg versus the exact rational.
+This is disclosed, bounded, and in the MM's favour by construction (so the MM can always deliver
+what it signed). It is not hidden inside a float.
 
 ---
 
-## 5. Feasibility rules (each maps to a typed rejection reason)
+## 5. Objective and the optimality claim (withdrawn and replaced)
 
-| Rule                                                     | Reason code                | Notes                                               |
-| -------------------------------------------------------- | -------------------------- | --------------------------------------------------- |
-| AMM baseline quote present and fresh                     | `AMM_BASELINE_REQUIRED`    | C1. Freshness = quoted at current `lastAccrualTs`.  |
-| MM quote signature verifies over canonical bytes         | `QUOTE_SIGNATURE_INVALID`  | ADR-0007.                                           |
-| MM quote not expired at plan build **and** at submission | `QUOTE_EXPIRED`            | Uses `valid_until`, not receipt time.               |
-| MM quote size ≤ MM declared capacity                     | `QUOTE_SIZE_EXCEEDED`      | Partial fill allowed only in a split.               |
-| MM direction compatible (§3.3)                           | `INCOMPATIBLE_DIRECTION`   |                                                     |
-| MM inventory actually on-chain at plan time              | `MM_INVENTORY_UNVERIFIED`  | Prevents quoting tokens it cannot deliver.          |
-| Plan output ≥ `min_out_raw`                              | `BELOW_TRADER_MIN_OUT`     | Hard floor; never violated, never silently relaxed. |
-| MM improvement ≥ `routing.min_improvement_bps`           | `INSUFFICIENT_IMPROVEMENT` | Config, **default 0**.                              |
-| Atomicity class supported (§6)                           | `ATOMICITY_UNSUPPORTED`    |                                                     |
-| `                                                        | legs                       | ≤ routing.max_legs`                                 | `TOO_MANY_LEGS` |     |
+### 5.1 Objective
 
-A rejected candidate is **recorded**, not dropped. The routing decision row stores every candidate
-and its rejection reason so the decision is auditable (§7).
-
----
-
-## 6. Atomicity: what may be composed in one transaction
-
-This is the binding constraint on routing, and it comes from ADR-0004 (verified, not assumed):
-`pm_amm::swap` has **exactly one signer** and forces `user_collateral.owner == user_yes.owner ==
-user_no.owner == signer.key()`. Therefore:
-
-| Composition                                   | Signers        | Atomic?         | Verdict                                                                                                                                   |
-| --------------------------------------------- | -------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| AMM-only                                      | trader         | ✅              | **Supported** (default path)                                                                                                              |
-| MM-only                                       | trader + 1 MM  | ✅              | **Supported**                                                                                                                             |
-| AMM + 1 MM                                    | trader + 1 MM  | ✅              | **Supported** — proven: 2 instructions, 2 programs, 2 signatures, 703 bytes (`packages/predict-adapter/evidence/evidence-two-signer.mts`) |
-| AMM + N MMs                                   | trader + N MMs | ✅ in principle | **Not in v1** — transaction size and per-signer coordination; see §8                                                                      |
-| MM leg requiring an AMM swap funded by the MM | —              | ❌              | **Impossible** — falsified in ADR-0004 §1                                                                                                 |
-
-A split plan is atomic in the same sense as any Solana transaction: either every leg lands or none
-does. There is **no partial fill across legs**, ever.
-
----
-
-## 7. Configuration (validated at boot, fail-closed)
-
-All routing policy is configuration, never a literal in code. Extends `packages/config`.
-
-| Variable                               | Type         | Default     | Meaning                                                                         |
-| -------------------------------------- | ------------ | ----------- | ------------------------------------------------------------------------------- |
-| `SHROUDX_ROUTING_MAX_LEGS`             | int 1..2     | `2`         | v1 supports at most AMM + 1 MM.                                                 |
-| `SHROUDX_ROUTING_ALLOW_SPLIT`          | bool         | `true`      | Enables the AMM+MM split candidate.                                             |
-| `SHROUDX_ROUTING_MIN_IMPROVEMENT_BPS`  | int 0..10000 | `0`         | MM leg must beat the AMM by this much to be used. **Not a floor on AMM share.** |
-| `SHROUDX_ROUTING_MAX_MM_QUOTES`        | int >0       | `8`         | Fan-out cap.                                                                    |
-| `SHROUDX_ROUTING_MM_QUOTE_TTL_SECONDS` | int >0       | `45`        | Quote lifetime granted to MMs.                                                  |
-| `SHROUDX_ROUTING_REQUIRE_AMM_LEG`      | bool         | **`false`** | Operator override; see below.                                                   |
-
-### 7.1 `REQUIRE_AMM_LEG` — an operator policy, defaulted OFF, and flagged for review
-
-This boolean exists only so an operator _could_ pin the AMM into every transaction. **It defaults
-to `false` and the product never enables it.** When `true`, the feasible set is restricted to plans
-containing an AMM leg, and every execution under it is tagged `policy:amm_required` in the routing
-decision so the degraded fill is visible rather than hidden.
-
-I am **not** proposing to turn it on. It is included because the alternative — hardcoding its
-absence — would make a future operator policy change require a code change and a deploy. If the
-reviewer prefers it removed entirely, that is a one-line deletion and the router is simpler.
-
-### 7.2 What is deliberately NOT configurable
-
-There is no `AMM_MIN_SHARE_BPS`, and there must never be one. If a future requirement genuinely
-demands one, it needs its own ADR, with the requirement cited and its cost to the trader measured.
-
----
-
-## 8. Deliberately out of scope for v1 (and why)
-
-| Deferred                                                  | Reason                                                                                                                                                                                                               | Trigger to build                                          |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| **Multiple MM legs per intent**                           | Each MM adds a signer and 2 token accounts; a v0 transaction is capped at 1232 bytes. Two MMs + AMM approaches that limit and multiplies coordination failure modes (any one MM not signing aborts the whole trade). | Post-v1, with address lookup tables and an escrow design. |
-| **MM inventory escrow program**                           | Would require unaudited custom on-chain code — forbidden by the brief.                                                                                                                                               | After an audit.                                           |
-| **Pre-approved SPL delegation instead of a co-signature** | A standing allowance is a persistent security liability and moves risk onto the trader; the co-signature model has no standing authority.                                                                            | Only if MM latency proves to be a real product blocker.   |
-| **Cross-market / multi-leg portfolio routing**            | Not in the product scope; no user need established.                                                                                                                                                                  | Never, unless a product requirement appears.              |
-
----
-
-## 9. Observability: every decision is explainable
-
-A `routing_decisions` row is written for every intent that reaches routing:
+Maximise the trader's net output over integer base units:
 
 ```
-{ intent_id, candidates: [LegQuote + reject_reason…], chosen_plan, objective_value,
-  amm_baseline_out_raw, improvement_raw, improvement_bps, policy_flags, config_snapshot }
+maximize   total_out(x) = mm_out(x) + amm_out(N − x)
+subject to x ∈ authorised_fill_set(q)            (§4.3 — not a heuristic)
+           total_out(x) ≥ min_out_raw            (hard floor, never relaxed)
+           amm_out computed at residual (N − x)  (C5 — real curve, never linear)
+           now ≤ valid_until ≤ intent.expires_at
+           |legs| ≤ routing.max_legs
 ```
 
-`config_snapshot` pins the routing config used, so a decision can be replayed against the config in
-force at the time. A CLI/API surface (`route:explain <intent_id>`) renders it. This is what makes
-"we route optimally" falsifiable rather than marketing.
+**No term rewards routing to the AMM.** That is the point of this ADR.
+
+### 5.2 What is actually proven, and what is not
+
+Revision 1 claimed the router "finds the optimum" by evaluating `quoteSwap` at candidate residuals
+via bisection. **That claim was not justified.** Bisection on a function's derivative finds a
+global maximum only if the function is **unimodal**, and that was asserted, not shown. The claim is
+withdrawn.
+
+What is true:
+
+**Lemma 1 (monotonicity).** For a CFMM, `amm_out(s)` is non-decreasing in `s`; therefore
+`amm_out(N − x)` is non-increasing in `x`. Proof: adding input to a constant-function market never
+reduces output. Holds for pm-AMM by construction (`compute_swap_output` is monotone in `delta_in`).
+
+**Lemma 2 (linear-leg monotonicity).** For `PARTIAL_LINEAR` with `FLOOR`, `mm_out(x) = floor(x·p)`
+is non-decreasing in `x` and `mm_out(x) ≤ x·p`.
+
+**Lemma 3 (concavity ⇒ unimodality — conditional, not assumed).** If `amm_out(s)` is concave in
+`s`, then `total_out(x) = mm_out(x) + amm_out(N−x)` is concave in `x` (sum of a linear function and
+a concave function composed with an affine map), hence **unimodal**, and ternary search over the
+integer domain returns the exact integer maximiser.
+
+> **Concavity of pm-AMM's `amm_out` is NOT assumed here.** It is a hypothesis about the deployed
+> curve. It must be verified numerically before the ternary search may be relied on. The
+> verification is a test, not a proof: `routing/amm-concavity.test.ts` samples the quote primitive
+> across the tradeable range for many market states and asserts second differences ≤ 0 within a
+> stated tolerance.
+
+**Therefore the algorithm is specified as:**
+
+```
+if CONCAVITY_VERIFIED(state):
+    x* = integer ternary search over [x_lo, x_hi]      // exact integer optimum, by Lemma 3
+else:
+    x* = exhaustive search over a bounded candidate lattice   // optimal *within the lattice*
+    record policy_flag "concavity_unverified_fallback"
+```
+
+And the claim made is exactly one of:
+
+- _"optimal within the enumerated candidate set, verified by exhaustion"_ — always true, because
+  the set is finite and fully evaluated; or
+- _"the exact integer optimum"_ — **only** when the concavity precondition test passes for that
+  market state, and the test result is recorded in the routing decision.
+
+**No unqualified "provably optimal" claim appears in the product, the API, or the UI.**
+
+### 5.3 Exhaustive bounded verification (the test that backs the claim)
+
+The optimiser is verified against brute force:
+
+```
+for 200 randomised market states × 4 directions × 50 quote shapes:
+    brute = argmax over ALL x in [0, N]  (integer, full enumeration)
+    fast  = router_optimise(...)
+    assert total_out(fast) == total_out(brute)          // exact equality, integer
+```
+
+This is a **finite, exhaustive** check. It does not prove correctness for all inputs, and it is not
+described as doing so. It proves the optimiser agrees with brute force on 40,000 cases, which is the
+strongest statement available without a machine-checked proof.
+
+For large `N` the brute-force reference is only feasible on a reduced domain; the test uses
+`N ≤ 10^6` base units (1.0 token at 6 dp) with a documented reduction, and the reduction itself is
+asserted to preserve the argmax on the cases where both are computable.
+
+### 5.4 Determinism
+
+Same inputs (intent + quote set + market state + config) ⇒ same plan. Total order for ties:
+higher `total_out` → larger AMM notional → lower `source_id` lexicographically. Required so a
+routing decision can be replayed in a dispute.
 
 ---
 
-## 10. Consequences
+## 6. Quote freshness — defined at all four stages
+
+A quote that is valid when selected but stale when submitted is a failed trade after the trader has
+committed. Freshness is therefore a **per-stage** predicate, re-evaluated at each transition, not a
+single check at selection.
+
+| Stage                      | Predicate                                                                                                                                                                                                           | On failure                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **S1 — RFQ opening**       | `quote.valid_until > now + routing.mm_quote_ttl_seconds` at the moment the quote is **accepted into the RFQ**. Rejects quotes that arrive already near expiry.                                                      | `QUOTE_EXPIRED` — not stored                                                    |
+| **S2 — Route selection**   | `quote.valid_until > now` when the routing decision is computed **and** `amm_baseline` was produced at the current `lastAccrualTs`.                                                                                 | candidate rejected `QUOTE_EXPIRED` / `AMM_BASELINE_STALE`; recorded             |
+| **S3 — Transaction build** | `quote.valid_until > now + expected_confirm_budget` at build time. The baseline is **re-quoted**; if the AMM's output at the residual moved below the plan's `amm_min_out`, the plan is **rebuilt**, not submitted. | `PLAN_STALE` → re-route from S2                                                 |
+| **S4 — Submission**        | Immediately before `sendRawTransaction`: `quote.valid_until > now`, `blockhash.lastValidBlockHeight ≥ currentHeight`, and the MM's co-signature is over **this exact message**.                                     | `SUBMISSION_WINDOW_EXPIRED` — intent returns to `QUOTE_SELECTED`, bounded retry |
+
+**Bound on retries:** at most `routing.max_requotes` (default 2). Beyond that the intent fails with
+`REQUOTE_BUDGET_EXHAUSTED`. This prevents an unbounded re-quote loop that could be used to grind a
+trader's intent against changing prices.
+
+**`valid_until` is an absolute unix timestamp**, not a duration, so it is unambiguous across
+processes and survives a restart. It is part of the signed quote, so an MM cannot have its expiry
+extended by the platform.
+
+---
+
+## 7. Configuration — `REQUIRE_AMM_LEG` is removed
+
+All routing policy is configuration, never a literal in code.
+
+| Variable                               | Type         | Default | Meaning                                                             |
+| -------------------------------------- | ------------ | ------- | ------------------------------------------------------------------- |
+| `SHROUDX_ROUTING_MAX_LEGS`             | int 1..2     | `2`     | v1 supports at most AMM + 1 MM                                      |
+| `SHROUDX_ROUTING_ALLOW_SPLIT`          | bool         | `true`  | Enables the AMM+MM split candidate                                  |
+| `SHROUDX_ROUTING_MIN_IMPROVEMENT_BPS`  | int 0..10000 | `0`     | MM leg must beat the AMM by this much. **Not a floor on AMM share** |
+| `SHROUDX_ROUTING_MAX_MM_QUOTES`        | int > 0      | `8`     | Fan-out cap                                                         |
+| `SHROUDX_ROUTING_MM_QUOTE_TTL_SECONDS` | int > 0      | `45`    | Quote lifetime granted to MMs                                       |
+| `SHROUDX_ROUTING_MAX_REQUOTES`         | int 0..5     | `2`     | Bounded re-route budget (§6)                                        |
+
+### 7.1 Why `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is deleted, not defaulted off
+
+Revision 1 kept it as a defaulted-off operator override. That was wrong for three reasons:
+
+1. **It is a floor with extra steps.** Setting it true reproduces exactly the rejected 25%
+   behaviour, with a different name.
+2. **A defaulted-off switch that must never be turned on is dead configuration.** It adds a boot
+   validation surface, a test surface, and a `policy_flags` code path — all for a state the product
+   must never enter.
+3. **It creates a false impression of product flexibility.** The product's guarantee is best
+   execution under the trader's constraints. A switch that can silently degrade every fill to
+   protect the sponsor's metric is precisely the anti-pattern this ADR exists to prevent.
+
+**Removed from `packages/config`, `.env.example`, and the test suite.** If a future requirement
+genuinely demands an AMM leg in every settlement, it needs its own ADR citing that requirement and
+measuring its cost to the trader.
+
+---
+
+## 8. Feasibility rules (each a typed rejection reason)
+
+| Rule                                          | Reason code                                    | Notes                   |
+| --------------------------------------------- | ---------------------------------------------- | ----------------------- |
+| AMM baseline present and fresh                | `AMM_BASELINE_REQUIRED` / `AMM_BASELINE_STALE` | C1                      |
+| Quote signature verifies over canonical bytes | `QUOTE_SIGNATURE_INVALID`                      | ADR-0007                |
+| Quote unexpired at this stage                 | `QUOTE_EXPIRED`                                | §6                      |
+| **Fill size authorised by the quote**         | `QUOTE_FILL_NOT_AUTHORIZED`                    | **§4.4 — the new one**  |
+| Size within `[min_fill_in_raw, max_in_raw]`   | `QUOTE_SIZE_EXCEEDED`                          |                         |
+| Direction compatible                          | `INCOMPATIBLE_DIRECTION`                       | §3.3                    |
+| MM inventory on-chain at plan time            | `MM_INVENTORY_UNVERIFIED`                      | ATA existence + balance |
+| Plan output ≥ `min_out_raw`                   | `BELOW_TRADER_MIN_OUT`                         | never relaxed           |
+| Plan output ≥ MM's `min_out_floor_raw`        | `MM_FLOOR_VIOLATED`                            | §4.2                    |
+| MM improvement ≥ `min_improvement_bps`        | `INSUFFICIENT_IMPROVEMENT`                     | default 0               |
+| Atomicity class supported                     | `ATOMICITY_UNSUPPORTED`                        | ADR-0004 §4             |
+| `                                             | legs                                           | ≤ max_legs`             | `TOO_MANY_LEGS` |     |
+
+---
+
+## 9. Observability, and the correction to C4's verifiability claim
+
+### 9.1 Every decision is recorded
+
+A `routing_decisions` row is written for every routing attempt:
+
+```
+{ intent_id, attempt, candidates: [LegQuote + reject_reason…], chosen_plan,
+  objective_value_raw, amm_baseline_out_raw, improvement_raw, improvement_bps,
+  concavity_verified, policy_flags, config_snapshot, decided_at }
+```
+
+`config_snapshot` pins the routing config so a decision replays against the policy in force.
+`attempt` is monotonic per intent, so re-routing appends rather than overwrites (§ P2).
+
+### 9.2 The baseline is **not** currently "independently verifiable on-chain"
+
+Revision 1 claimed a receipt makes "we improve on the AMM" falsifiable by anyone on-chain.
+**That claim is withdrawn.** A third party cannot recompute the baseline from a receipt that only
+stores `amm_baseline_out_raw`, because recomputing it requires the **inputs**:
+
+- reserves as of `lastAccrualTs` (which are _not_ the stored reserves — F-05),
+- `l_eff` at the quote's timestamp,
+- the slot at which the state was read,
+- the exact program version, and
+- the quote primitive's semantics.
+
+Until those are recorded **and bound to the receipt** (e.g. `receipts.amm_baseline_evidence` JSON
+containing the above, with a hash committed in the memo), the honest statement is:
+
+> The receipt records the baseline the platform computed. It lets a user or auditor check the
+> platform's own arithmetic for internal consistency and detect a later change to the stored
+> decision. It does **not** let an independent party recompute the baseline from chain data.
+
+**Required to upgrade the claim** (tracked as **OQ-7**): implement `amm_baseline_evidence`,
+commit its hash in the memo, and ship a verifier that recomputes the baseline from an archival RPC
+at the recorded slot. Only then may "independently verifiable" be used.
+
+### 9.3 What _is_ independently checkable today
+
+| Fact                                                        | Independently verifiable?                      |
+| ----------------------------------------------------------- | ---------------------------------------------- |
+| The AMM leg's actual amounts                                | ✅ On-chain, from the transaction              |
+| The MM leg's actual transfer amounts                        | ✅ On-chain                                    |
+| The trade occurred, with these counterparties, at this slot | ✅ On-chain                                    |
+| The **baseline** the platform claims                        | ❌ Platform-asserted (§9.2)                    |
+| That the MM beat the baseline                               | ❌ Depends on the baseline                     |
+| That the route was the best available                       | ❌ Depends on quotes that were never published |
+
+This table is the honest limit of the "falsifiable" claim.
+
+---
+
+## 10. Deliberately out of scope for v1
+
+| Deferred                         | Reason                                                                                                           | Trigger                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Multiple MM legs**             | Each MM adds a signer and two ATAs; a v0 message is capped at 1232 bytes and one non-signing MM aborts the trade | Separate reviewed ADR, with address lookup tables and an escrow design |
+| MM inventory escrow program      | Unaudited custom on-chain code — forbidden by the brief                                                          | After an audit                                                         |
+| Pre-approved SPL delegation      | Standing allowance is a persistent liability; co-signature has no standing authority                             | Only if co-sign latency proves a real blocker (OQ-4)                   |
+| Cross-market / portfolio routing | No product requirement established                                                                               | Never, unless one appears                                              |
+| `PARTIAL_TICK` / laddered quotes | Complexity without a demonstrated need; `PARTIAL_LINEAR` + `ALL_OR_NOTHING` cover v1                             | If MMs request it                                                      |
+
+---
+
+## 11. Consequences
 
 **Positive**
 
-- The trader always gets the best enumerated execution. No policy term can override their outcome.
-- PREDICT integration depth is proven by C1–C5, which are code properties, not accounting ratios.
-- The AMM-only path is the default, so the product works with zero market makers.
-- The split planner exercises the real curve, which is a much deeper pm-AMM integration than a
-  fixed-price stub would be.
-- Routing is auditable and deterministic; disputes are resolvable from stored data.
+- The trader gets the best execution **among fills their counterparty actually authorised**. No
+  policy term can override their outcome.
+- Integration depth is proven by C1–C5, which are code properties, not accounting ratios.
+- AMM-only is a candidate in every route, so the product works with zero market makers.
+- Every rejection is typed and recorded, so "we route optimally" is inspectable.
+- Removing `REQUIRE_AMM_LEG` removes a configuration state the product must never enter.
 
 **Negative / accepted**
 
 - A dominant MM can take 100% of flow. Disclosed; correct for the user.
-- Split optimization costs extra `quoteSwap` evaluations per intent. Bounded (see §4.3); acceptable
-  because intents are not high-frequency.
-- The bounty's "fees generated on the pm-AMM" metric depends on MMs _not_ being able to beat the
-  AMM at every size. In practice the AMM wins flow on markets without competitive MM coverage,
-  which is the common case. We report this honestly rather than engineering flow to flatter a metric.
-
----
-
-## 11. Alternatives considered
-
-| Alternative                              | Verdict                       | Why                                                                                                       |
-| ---------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Hard 25% AMM floor (`AMM_MIN_SHARE_BPS`) | **Rejected by product owner** | Arbitrary; degrades fills; unsupported by any sponsor requirement (verified §1.1).                        |
-| Soft floor with penalty scoring          | Rejected                      | Same defect, harder to explain; still trades the user's outcome for a policy goal.                        |
-| AMM-only routing                         | Rejected                      | Discards genuine price improvement and makes the RFQ/MM layer pointless.                                  |
-| MM-only routing                          | Rejected                      | Breaks the product when MMs are absent; abandons the sponsor protocol as the counterparty of last resort. |
-| Random/round-robin split                 | Rejected                      | Non-deterministic, unauditable, and not optimal.                                                          |
-| Optimizer with no baseline quote         | Rejected                      | Violates C1; makes the AMM decorative, which is the actual thing the bounty forbids.                      |
+- `ALL_OR_NOTHING`-only quotes cannot be split, so MMs that refuse partial fills lose split flow.
+  This is their choice, not a platform limitation.
+- The optimiser's exactness depends on a **runtime-verified** concavity precondition (§5.2). When
+  it fails, the router falls back to a bounded lattice and says so in `policy_flags`.
+- The baseline is not yet independently verifiable (§9.2), so the strongest current claim is
+  internal consistency plus on-chain leg amounts.
 
 ---
 
 ## 12. Approval requested
 
-1. **§2** — that C1–C5 are accepted as the definition of "pm-AMM is core", replacing a percentage.
-2. **§4.3** — that split sizing must re-quote the curve (accepting the extra `quoteSwap` cost).
-3. **§7.1** — whether `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is retained (default `false`) or removed.
-4. **§8** — that single-MM-leg routing is the correct v1 scope.
+1. **§2 / C4** — that nullable AMM-leg fields with a mandatory baseline is the correct encoding.
+2. **§4** — the signed fill contract (`fill_mode`, `price_num/den`, `min_fill`, `max_in`,
+   `min_out_floor_raw`) and the prohibition on prorating point quotes.
+3. **§5.2** — the withdrawal of "provably optimal", replaced by a conditional proof + concavity
+   precondition test + exhaustive bounded verification.
+4. **§7** — that `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is **deleted**, not defaulted off.
+5. **§9.2** — that the "independently verifiable baseline" claim stays withdrawn until OQ-7 is
+   implemented.
+6. **§10** — single-MM-leg routing is the correct v1 scope.

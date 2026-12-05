@@ -1,12 +1,18 @@
 # IMPLEMENTATION_STATUS.md
 
-**Last updated:** 2026-12-05
-**Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, awaiting approval**.
+**Last updated:** 2026-12-05 (revision 2 — architecture-review response)
+**Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, validated,
+awaiting review**. P3/P4 — **not started**.
 **Overall gate:** `pnpm run verify` → **exit 0**
 
 This file reports what is actually built and verified. Anything not verified is marked
 `NOT VERIFIED` rather than assumed. Every claim below has a command, a test name, or an
 evidence script behind it.
+
+**Revision 2 changes:** the schema validator grew from 4 to 48 behavioural assertions, a negative
+control for it was added (`verify:schema:negtest`, 9/9), the config suite went 21 → 22 tests, and
+the review response added `docs/24_TRACEABILITY_MATRIX.md`, `docs/25_OPEN_QUESTIONS.md` and
+`docs/26_DECISION_LOG.md`. Counts below are from the revision-2 gate run, not from revision 1.
 
 ---
 
@@ -15,7 +21,7 @@ evidence script behind it.
 | Phase | Scope                                             | Status                                    | Evidence                                                      |
 | ----- | ------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
 | 0     | Repository & dependency audit                     | **Complete**                              | `docs/00_REPOSITORY_AUDIT.md`, `docs/03_DEPENDENCY_AUDIT.md`  |
-| 1     | Requirements, threat model, privacy, architecture | **Complete**                              | `docs/06`–`docs/21`, 9 ADRs                                   |
+| 1     | Requirements, threat model, privacy, architecture | **Complete — revised, unapproved**        | `docs/06`–`docs/21`, 9 ADRs, `docs/24`–`docs/26`              |
 | 2     | Database schema (DDL + migrations)                | **Designed — validated, awaiting review** | `docs/13_DATABASE_DESIGN.md`; `pnpm run verify:schema` → PASS |
 | 3     | Foundation: workspace, config, CI, gates          | **Complete**                              | §2 below                                                      |
 | 4     | PREDICT adapter (read path)                       | **Not started**                           | blocked on ADR-0004/0008 review                               |
@@ -23,6 +29,10 @@ evidence script behind it.
 
 **Nothing in Phase 4+ is implemented.** There is no trading code, no mock, and no stub that
 returns fabricated data. This is deliberate: ADR-0004 and ADR-0008 are unapproved.
+
+**No phase is `APPROVED`.** `docs/26_DECISION_LOG.md` §5 records that every ADR, the architecture
+document and the schema are `ADOPTED (pending review)`. Nothing carries `APPROVED` status, and no
+document in this repository claims otherwise.
 
 ---
 
@@ -67,7 +77,7 @@ Typed, validated, **fail-closed** configuration. `loadConfig()` throws `ConfigEr
 `redactConfig()` is the only loggable shape: secrets → `[redacted]`, RPC URLs stripped of
 credentials and query parameters.
 
-**Tests: 21 passing** (`packages/config/src/index.test.ts`), including:
+**Tests: 22 passing** (`packages/config/src/index.test.ts`), including:
 
 - `produces a frozen, typed config from a valid environment`
 - `reports every problem at once, not just the first`
@@ -78,50 +88,108 @@ credentials and query parameters.
 - `never exposes secrets` / `strips RPC credentials and query parameters before logging`
 - `defaults split routing on and legs to 2 when unspecified`
 - `rejects a max-legs value beyond the v1 capability (ADR-0008 §8)`
-- `exposes no minimum-AMM-share knob (ADR-0008 supersedes the 25% floor)`
+- `bounds the re-route budget (ADR-0008 §6)` — `SHROUDX_ROUTING_MAX_REQUOTES` in `0..5`, default 2
+- `exposes no minimum-AMM-share knob and no require-AMM-leg knob (ADR-0008 §7)`
+- `does not accept SHROUDX_ROUTING_REQUIRE_AMM_LEG at all`
+
+The last two are the regression guards for the deleted routing floor. `requireAmmLeg` was
+**removed from the schema, the type and the environment example** — not defaulted to `false` —
+because a retained knob that can only be `false` is dead configuration that falsely implies the
+product can be configured to pin an AMM leg.
 
 ### 2.4 Gates
 
-| Gate                           | Command                         | Status      |
-| ------------------------------ | ------------------------------- | ----------- |
-| Dependency constraints         | `pnpm run verify:deps`          | ✅ exit 0   |
-| **Schema validation (P2)**     | `pnpm run verify:schema`        | ✅ **PASS** |
-| Format                         | `pnpm run format:check`         | ✅ exit 0   |
-| Lint (incl. import boundaries) | `pnpm run lint`                 | ✅ exit 0   |
-| Typecheck                      | `pnpm run typecheck`            | ✅ exit 0   |
-| Tests                          | `pnpm run test`                 | ✅ 21/21    |
-| Secret scan                    | `node scripts/scan-secrets.mjs` | ✅ exit 0   |
-| Full gate                      | `pnpm run verify`               | ✅ exit 0   |
+| Gate                           | Command                          | Status      |
+| ------------------------------ | -------------------------------- | ----------- |
+| Dependency constraints         | `pnpm run verify:deps`           | ✅ exit 0   |
+| **Schema validation (P2)**     | `pnpm run verify:schema`         | ✅ **PASS** |
+| **Schema negative control**    | `pnpm run verify:schema:negtest` | ✅ **9/9**  |
+| Dependency audit               | `pnpm run verify:audit`          | ✅ exit 0   |
+| Format                         | `pnpm run format:check`          | ✅ exit 0   |
+| Lint (incl. import boundaries) | `pnpm run lint`                  | ✅ exit 0   |
+| Typecheck                      | `pnpm run typecheck`             | ✅ exit 0   |
+| Tests                          | `pnpm run test`                  | ✅ 22/22    |
+| Secret scan                    | `node scripts/scan-secrets.mjs`  | ✅ exit 0   |
+| Full gate                      | `pnpm run verify`                | ✅ exit 0   |
 
 #### 2.4.1 Schema validation evidence (P2 review package)
 
 `scripts/validate-schema.mjs` extracts every ```sql block from `docs/13_DATABASE_DESIGN.md` and
 executes them **in document order** against PGlite (a real Postgres engine), then asserts the
-documented invariants.
+documented invariants **behaviourally** — 48 assertions, each tied to a review finding.
 
 ```
-found 10 sql block(s)
-  block 1..10: OK
-tables created (17): audit_events, auth_nonces, domain_events, executions, market_makers,
-  markets, mm_api_keys, notifications, protocol_config, quotes, receipts, rfq_participants,
-  rfq_sessions, routing_decisions, trading_intents, users, wallet_links
-foreign keys (14)   check constraints (22)
+document: docs/13_DATABASE_DESIGN.md
+found 17 sql block(s)
+  block 1..17: OK
+
+tables created (22):
+  audit_events, auth_nonces, domain_events, executions, intent_secrets, intents,
+  market_makers, market_state_snapshots, markets, mm_api_keys, notifications,
+  protocol_config, quotes, receipt_verifications, receipts, rfq_participants,
+  rfq_sessions, routing_decision_legs, routing_decisions, state_transitions,
+  users, wallet_links
+
+foreign keys (25)   check constraints (83)
+critical partial unique indexes (5)
+transition triggers (3): intents_state_guard, quotes_state_guard, executions_state_guard
 
 --- invariant behaviour ---
-  ✓ receipt with neither AMM nor MM leg: rejected
-  ✓ receipt with amm_in but no amm_out: rejected
-  ✓ receipt with MM leg only (no AMM leg): accepted — required by ADR-0008
-  ✓ routing_decision without a config snapshot: rejected
-
+48 passed, 0 failed
 PASS: P2 schema applies and its invariants behave as documented.
 ```
 
-This validator found **two real defects** that reading the document had not caught:
+**Exit code is trustworthy.** The script sets `process.exitCode` after `await db.close()` instead
+of calling `process.exit()`: PGlite's WASM runtime holds live libuv async handles, and forcing exit
+during teardown trips `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c,
+line 94` on Windows, which masks a passing run as exit code `0xC0000409`. Verified: a passing run
+returns `EXITCODE=0`, and every negative control returns `1`.
 
-1. **DDL was not in dependency order.** `rfq_participants` (in §2.4) referenced
-   `market_makers`, which was only created in §2.5, so applying the schema top-to-bottom failed
-   with `relation "market_makers" does not exist`. Sections reordered; a note explains why.
-2. **A duplicated section number** (`2.8` used for both Executions and Receipts). Renumbered.
+This validator found **five real defects** across both revisions — each one would have shipped:
+
+1. **DDL was not in dependency order** (revision 1). `rfq_participants` referenced
+   `market_makers` before it existed.
+2. **`routing_decisions.superseded_by` was unsatisfiable** (revision 2). The self-FK requires the
+   successor to exist before the predecessor is superseded; the one-live partial index requires
+   the predecessor to be superseded before the successor is inserted. No ordering works. Removed;
+   successor is `(intent_id, attempt + 1)`.
+3. **A single quotes index forbade price revisions.** One index over
+   `('RECEIVED','VALID','SELECTED')` rejects a revision that arrives while the prior quote is
+   still `VALID`. Split into two partial indexes.
+4. **`BUILDING → SUBMITTED` was the wrong fix for a failing assertion.** The validator's failure
+   was a test bug (an AMM-only execution must pass through `AWAITING_TRADER_SIG`); adding the edge
+   would have permitted submitting an unsigned transaction. The test was fixed, not the state
+   machine.
+5. **Zero-row `UPDATE`s reported as passes.** An `UPDATE` matching no rows "succeeds" in Postgres,
+   so a typo'd fixture id could masquerade as a satisfied invariant. Every mutating assertion now
+   proves its target row exists first.
+
+#### 2.4.2 Schema negative control (`scripts/validate-schema.negtest.mjs`)
+
+A validator that has never been observed to fail is not evidence. This harness mutates a **copy**
+of the schema document in `.scratch/schema-negtest/mutant.md` — the tracked document is never
+written, so a crash cannot corrupt it — removing exactly one review-mandated guarantee per case:
+
+```
+PASS  drop executions_one_unresolved_per_intent       exit=1 (want non-zero)
+PASS  drop the intent transition trigger              exit=1 (want non-zero)
+PASS  drop the receipt at-least-one-leg CHECKs        exit=1 (want non-zero)
+PASS  drop UNIQUE(rfq_id, mm_id, version)             exit=1 (want non-zero)
+PASS  drop routing_decisions_one_live                 exit=1 (want non-zero)
+PASS  make intent mirrors NOT NULL (retention breaks) exit=1 (want non-zero)
+PASS  allow UNKNOWN -> BUILDING retry                 exit=1 (want non-zero)
+PASS  drop UNIQUE(idempotency_key)                    exit=1 (want non-zero)
+PASS  unmutated schema still passes                   exit=0 (want 0)
+
+PASS: 9/9 schema negative controls behaved correctly.
+```
+
+Control 3 originally failed for an instructive reason: the "at least one leg" invariant is enforced
+by **two** `CHECK`s (a leg must consume input and produce output), so removing one was masked by
+the other. The control now removes both — the guarantee, not one of its two enforcements.
+
+The final case matters as much as the mutations: if the unmutated document also failed, every
+control above would be vacuous.
 
 ### 2.5 Dependency verification (`scripts/verify-deps.mjs`)
 
@@ -157,13 +225,15 @@ control silently passed.
 ### 2.7 CI
 
 `.github/workflows/ci.yml`: frozen-lockfile install → dependency constraints → **schema
-validation** → **dependency audit gate** → format → lint → typecheck → tests → secret scan.
+validation** → **schema negative control** → **dependency audit gate** → format → lint → typecheck
+→ tests → secret scan.
 
 **The repository now exists** (git initialized, one branch `main`, committed). The workflow has
 not yet run on GitHub because **no remote is configured** — that is the only remaining gap.
 
 What _has_ been proven is stronger than "the workflow file parses": the exact CI command
-sequence was executed against a **fresh clone** of the repository, on a clean install, and passed:
+sequence was executed against a **fresh clone** of the repository, on a clean install, and passed.
+The revision-1 clone run reported:
 
 ```
 git clone <repo> %TEMP%\shroudx-clone2
@@ -175,6 +245,10 @@ pnpm run verify                    -> exit 0
    All matched files use Prettier code style!
    Tests  21 passed (21)
 ```
+
+**That run has not been repeated for revision 2** — the revision-2 gate is green in the working
+tree, and the fresh-clone re-verification is the last outstanding step before this package is
+presented for review. It is listed as an open item rather than claimed as done.
 
 That clean-room run **caught a real defect** that the working tree did not reveal: a document
 edited after the last format pass was committed unformatted, so `format:check` failed on the
@@ -214,21 +288,43 @@ proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
 
 ## 4. Known gaps and blockers
 
-| #   | Gap                                                 | Impact                                                                    | Blocked on                                                                        |
-| --- | --------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                         | Reviewer sign-off on instruction sequence, token flow, test plan                  |
-| B2  | **ADR-0008 not approved**                           | No router code may be written                                             | Reviewer sign-off on C1–C5, split sizing, `REQUIRE_AMM_LEG` retention             |
-| B3  | **P2 DB not approved**                              | No schema, no migrations                                                  | Reviewer sign-off on the DDL (already validated: `pnpm run verify:schema` → PASS) |
-| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, main committed, clean-room clone passes pnpm run verify | Remote + first GitHub Actions run                                                 |
-| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically               | Manual faucet claim (TD-11)                                                       |
-| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                     | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                    |
+| #   | Gap                                                 | Impact                                                                       | Blocked on                                                                      |
+| --- | --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                            | Reviewer sign-off on instruction sequence, token flow, test plan                |
+| B2  | **ADR-0008 not approved**                           | No router code may be written                                                | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages |
+| B3  | **P2 DB not approved**                              | No schema, no migrations                                                     | Reviewer sign-off on the DDL (validated: `verify:schema` 48/48, `negtest` 9/9)  |
+| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, main committed, clean-room clone passes pnpm run verify    | Remote + first GitHub Actions run; **revision-2 clone re-verification pending** |
+| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically                  | Manual faucet claim (TD-11)                                                     |
+| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                        | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                  |
+| B7  | **No exact AMM quote primitive** (OQ-1)             | The AMM leg, the baseline (C1) and the split optimizer cannot be priced      | OQ-1 decision: integer port, simulation quote, or conservative bound            |
+| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)          | "We beat the AMM" is internally consistent only, not independently checkable | OQ-1 first, then populate evidence + commit its hash in the memo                |
+
+**B2 was corrected in revision 2.** The previous wording said the reviewer must sign off on
+"`REQUIRE_AMM_LEG` retention". That knob is now **deleted** (ADR-0008 §7.1), not retained — it was
+a minimum-AMM floor with extra steps, and a configuration state the product must never enter. The
+sign-off is on the quote fill contract and the four-stage freshness model instead.
 
 ---
 
 ## 5. What is explicitly NOT claimed
 
-- No claim of full anonymity, full confidentiality, or trustlessness. See `ADR-0006` §4.
+- No claim of full anonymity, full confidentiality, or trustlessness. See `ADR-0006` §2.1.
+- **No claim that amounts are never persisted in plaintext.** They are persisted from RFQ open
+  onward in five places (`ADR-0006` §3, `11_SYSTEM_ARCHITECTURE.md` §7.1). The AEAD envelope
+  protects `intent_secrets` only.
 - No claim that the AMM is in every settlement transaction. With no share floor, an MM can take
-  100% of an intent if it beats the AMM (`ADR-0008` §2).
+  100% of an intent if it beats the AMM (`ADR-0008` §2). The AMM is the mandatory **pricing
+  baseline** (C1), not a mandatory execution leg.
+- **No claim that the AMM baseline is independently verifiable on-chain.** A third party cannot
+  recompute it from a receipt; `amm_baseline_evidence` is NULL in v1 (OQ-7).
+- No claim that the router is "provably optimal". The claim was withdrawn (`ADR-0008` §5.2); it is
+  optimal over an enumerated candidate set, conditional on a **tested** concavity hypothesis.
 - No claim that settlement is audited. The PREDICT program has no published audit (F-02).
-- No claim that GitHub Actions has run. It has not — there is no remote yet (B4). The same commands _have_ been proven to pass on a fresh clone.
+- **No claim of any confirmed on-chain transaction.** No devnet transaction has been submitted or
+  confirmed; no transaction signature appears in any document. There is **no E4 evidence**.
+- No claim that GitHub Actions has run. It has not — there is no remote yet (B4). The same commands
+  _have_ been proven to pass on a fresh clone, but not yet for revision 2.
+- No claim that the settlement test matrix (T1–T22) has been executed. Every cell is
+  `BLOCKED (TD-11)`.
+- No claim that the P2 migration exists. `drizzle/0000_init.sql` has **not been written**; the DDL
+  is a design document, and approval is what unblocks producing it.
