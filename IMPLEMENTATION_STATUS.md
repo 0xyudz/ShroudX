@@ -233,9 +233,9 @@ not yet run on GitHub because **no remote is configured** — that is the only r
 
 What _has_ been proven is stronger than "the workflow file parses": the exact CI command
 sequence was executed against a **fresh clone** of the repository, on a clean install, and passed —
-twice, for revision 1 and again for revision 2.
+twice for revision 1, and twice more as revision 2 was corrected.
 
-The **revision-2** clone run (commit `106f9e1`, 71 tracked files, empty install cache):
+The first **revision-2** clone run (commit `106f9e1`, 71 tracked files, empty install cache):
 
 ```
 git clone <repo> %TEMP%\shroudx-rev2-clone
@@ -260,10 +260,16 @@ pnpm run verify                     -> exit 0
 Every count quoted elsewhere in these documents is the number printed by **that** run, not by the
 working tree.
 
+The **final** clone run, after the second review pass corrected the evidence-tier defect and the
+overstated compiled-coverage claims (commit `b4af604`, 6 commits, 71 tracked files), repeated the
+same sequence and printed identical counts — `48 passed, 0 failed`, `9/9` controls, `22 passed
+(22)`, `exit 0`. Both runs are real; the second is the one that matches the tree being presented
+for review.
+
 The revision-1 clean-room run **caught a real defect** that the working tree did not reveal: a
 document edited after the last format pass was committed unformatted, so `format:check` failed on
 the clone. Fixed and re-verified. This is why the clone test is now part of the definition of done —
-and it is why the revision-2 commit was preceded by a full format pass.
+and it is why the revision-2 commits were each preceded by a full format pass.
 
 **What this is not:** a GitHub Actions run. The workflow has never executed on GitHub because no
 remote is configured (B4). A local clone of a local repository proves reproducibility of the
