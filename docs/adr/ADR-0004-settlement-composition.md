@@ -385,14 +385,23 @@ load-bearing for every "verified" label in this repository.
 
 ### 10.1 Current evidence per claim
 
-| Claim                                                                                    | Tier           | Evidence                                                                                                                   |
-| ---------------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `swap` has exactly one signer; user ATAs are ATAs of that signer                         | **E1 + E2**    | `swap.rs` struct; `packages/predict-adapter/evidence/evidence-swap-accounts.mts` → `exactly one signer: true`              |
-| A 2-signer tx with `pm_amm::swap` + MM `spl_token::transfer` compiles and both keys sign | **E2**         | `evidence-two-signer.mts` → `instructions: 2 · signers: 2 · trader signed: true · mm signed: true · serialized bytes: 703` |
-| The 4 directions' account derivations are as documented                                  | **E1**         | `dist/index.d.ts:306` (direction enum); `buildSwap` body (all three ATAs from `p.signer`)                                  |
-| Fee semantics per direction                                                              | **E1**         | `swap.rs` handler: `fee_in` for `is_usdc_in`, `fee_out` for `is_usdc_out`, `user_receives >= min_output`                   |
-| `creator_usdc` may be absent, failing the swap                                           | **E1 + E2**    | `swap.rs` `Option<...>`; `buildSwap` passes `Some` for non-creators; live probe in `evidence-two-signer.mts`               |
-| Any of the above **succeeds end-to-end on devnet**                                       | **NOT PROVEN** | Blocked: devnet RPC faucet closed (HTTP 410, TD-11)                                                                        |
+Read the `Scope` column carefully. **Only one of the twelve settlement cells has ever been
+compiled** — `usdcToYes` (D1) with an AMM+MM split (C-C). Every other direction and composition is
+E1 (derived from source) and has **not** been built, compiled, simulated, or confirmed.
+
+| Claim                                                                                    | Tier           | Scope                                                        | Evidence                                                                                                                   |
+| ---------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `swap` has exactly one signer; user ATAs are ATAs of that signer                         | **E1 + E2**    | D1 `usdcToYes` only                                          | `swap.rs` struct; `packages/predict-adapter/evidence/evidence-swap-accounts.mts` → `exactly one signer: true`              |
+| A 2-signer tx with `pm_amm::swap` + MM `spl_token::transfer` compiles and both keys sign | **E2**         | D1 `usdcToYes` × C-C split only                              | `evidence-two-signer.mts` → `instructions: 2 · signers: 2 · trader signed: true · mm signed: true · serialized bytes: 703` |
+| The 4 directions' account derivations are as documented                                  | **E1**         | All four — **none compiled except D1**                       | `dist/index.d.ts:306` (direction enum); `buildSwap` body (all three ATAs from `p.signer`)                                  |
+| Fee semantics per direction                                                              | **E1**         | All four                                                     | `swap.rs` handler: `fee_in` for `is_usdc_in`, `fee_out` for `is_usdc_out`, `user_receives >= min_output`                   |
+| `creator_usdc` may be absent, failing the swap                                           | **E1 + E2**    | E1 from source; E2 is a live account probe, not a settlement | `swap.rs` `Option<...>`; `buildSwap` passes `Some` for non-creators; live probe in `evidence-two-signer.mts`               |
+| Any of the above **succeeds end-to-end on devnet**                                       | **NOT PROVEN** | —                                                            | Blocked: devnet RPC faucet closed (HTTP 410, TD-11)                                                                        |
+
+**The single compiled message proves the composition is _possible_, not that it _works_.** It does
+not prove the AMM leg's `min_output` is satisfiable at the quoted size (OQ-1), that the MM's
+inventory exists, that the ATAs are funded, or that the program accepts the account set at runtime
+(E3). Those are the twelve T1–T12 cells in §12, and every one of them is `BLOCKED (TD-11)`.
 
 **No E4 evidence exists anywhere in this project.** `TESTING_STATUS.md` records this explicitly.
 
@@ -451,20 +460,24 @@ wallets exist, cells are `BLOCKED (TD-11)`, not `PASS`.
 
 ### 12.1 Direction × composition (12 cells)
 
-| #   | Direction   | Composition  | Key assertion                                                             |
-| --- | ----------- | ------------ | ------------------------------------------------------------------------- |
-| T1  | D1 Buy YES  | C-A AMM-only | YES balance +`amm_out`; USDC −`N`; fee split to `dao_usdc`+`creator_usdc` |
-| T2  | D1 Buy YES  | C-B MM-only  | YES +`mm_out`; USDC −`mm_in`; **no** `pm_amm::swap` in tx                 |
-| T3  | D1 Buy YES  | C-C split    | YES +`amm_out+mm_out`; USDC −`N`; both legs present                       |
-| T4  | D2 Sell YES | C-A          | YES −`N`; USDC +`gross−fee`                                               |
-| T5  | D2 Sell YES | C-B          | YES −`mm_in`; USDC +`mm_out`                                              |
-| T6  | D2 Sell YES | C-C          | YES −`N`; USDC +`mm_out + (gross−fee)`                                    |
-| T7  | D3 Buy NO   | C-A          | NO +`amm_out`; USDC −`N`                                                  |
-| T8  | D3 Buy NO   | C-B          | NO +`mm_out`; USDC −`mm_in`                                               |
-| T9  | D3 Buy NO   | C-C          | both legs                                                                 |
-| T10 | D4 Sell NO  | C-A          | NO −`N`; USDC +`gross−fee`                                                |
-| T11 | D4 Sell NO  | C-B          | NO −`mm_in`; USDC +`mm_out`                                               |
-| T12 | D4 Sell NO  | C-C          | both legs                                                                 |
+**Status: T3 (D1 × C-C) has been _compiled_ only. Every cell below is `BLOCKED (TD-11)` for
+execution — none has been simulated (E3) or confirmed (E4).** No cell is marked passing, and no
+document may describe this table as "tested".
+
+| #   | Direction   | Composition  | Key assertion                                                             | Executed?              |
+| --- | ----------- | ------------ | ------------------------------------------------------------------------- | ---------------------- |
+| T1  | D1 Buy YES  | C-A AMM-only | YES balance +`amm_out`; USDC −`N`; fee split to `dao_usdc`+`creator_usdc` | **No**                 |
+| T2  | D1 Buy YES  | C-B MM-only  | YES +`mm_out`; USDC −`mm_in`; **no** `pm_amm::swap` in tx                 | **No**                 |
+| T3  | D1 Buy YES  | C-C split    | YES +`amm_out+mm_out`; USDC −`N`; both legs present                       | **Compiled only (E2)** |
+| T4  | D2 Sell YES | C-A          | YES −`N`; USDC +`gross−fee`                                               | **No**                 |
+| T5  | D2 Sell YES | C-B          | YES −`mm_in`; USDC +`mm_out`                                              | **No**                 |
+| T6  | D2 Sell YES | C-C          | YES −`N`; USDC +`mm_out + (gross−fee)`                                    | **No**                 |
+| T7  | D3 Buy NO   | C-A          | NO +`amm_out`; USDC −`N`                                                  | **No**                 |
+| T8  | D3 Buy NO   | C-B          | NO +`mm_out`; USDC −`mm_in`                                               | **No**                 |
+| T9  | D3 Buy NO   | C-C          | both legs                                                                 | **No**                 |
+| T10 | D4 Sell NO  | C-A          | NO −`N`; USDC +`gross−fee`                                                | **No**                 |
+| T11 | D4 Sell NO  | C-B          | NO −`mm_in`; USDC +`mm_out`                                               | **No**                 |
+| T12 | D4 Sell NO  | C-C          | both legs                                                                 | **No**                 |
 
 ### 12.2 Cross-cutting (must pass for every composition)
 

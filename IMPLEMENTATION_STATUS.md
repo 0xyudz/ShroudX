@@ -232,27 +232,42 @@ validation** → **schema negative control** → **dependency audit gate** → f
 not yet run on GitHub because **no remote is configured** — that is the only remaining gap.
 
 What _has_ been proven is stronger than "the workflow file parses": the exact CI command
-sequence was executed against a **fresh clone** of the repository, on a clean install, and passed.
-The revision-1 clone run reported:
+sequence was executed against a **fresh clone** of the repository, on a clean install, and passed —
+twice, for revision 1 and again for revision 2.
+
+The **revision-2** clone run (commit `106f9e1`, 71 tracked files, empty install cache):
 
 ```
-git clone <repo> %TEMP%\shroudx-clone2
-pnpm install --frozen-lockfile     -> exit 0
-pnpm run verify                    -> exit 0
-   verify-deps: all dependency constraints satisfied.
+git clone <repo> %TEMP%\shroudx-rev2-clone
+node scripts/check-index-eol.mjs     -> PASS: index is LF-clean
+pnpm install --frozen-lockfile      -> exit 0 (15.6s)
+pnpm run verify                     -> exit 0
+   verify-deps: OK    @solana/web3.js 1.99.0 (single copy, v1 line)
+   verify-deps: OK    @pm-amm/sdk 0.2.0
+   verify-deps: OK    @solana/spl-token 0.4.15
+   verify-deps: OK    @anchor-lang/core 1.2.2
+   found 17 sql block(s)
+   tables created (22)   foreign keys (25)   check constraints (83)
+   critical partial unique indexes (5)   transition triggers (3)
+   48 passed, 0 failed
    PASS: P2 schema applies and its invariants behave as documented.
+   PASS: 9/9 schema negative controls behaved correctly.
    dependency-audit: OK    critical=0  high=1 (all allowlisted)  moderate=0  low=0
    All matched files use Prettier code style!
-   Tests  21 passed (21)
+   Tests  22 passed (22)
 ```
 
-**That run has not been repeated for revision 2** — the revision-2 gate is green in the working
-tree, and the fresh-clone re-verification is the last outstanding step before this package is
-presented for review. It is listed as an open item rather than claimed as done.
+Every count quoted elsewhere in these documents is the number printed by **that** run, not by the
+working tree.
 
-That clean-room run **caught a real defect** that the working tree did not reveal: a document
-edited after the last format pass was committed unformatted, so `format:check` failed on the
-clone. Fixed and re-verified. This is why the clone test is now part of the definition of done.
+The revision-1 clean-room run **caught a real defect** that the working tree did not reveal: a
+document edited after the last format pass was committed unformatted, so `format:check` failed on
+the clone. Fixed and re-verified. This is why the clone test is now part of the definition of done —
+and it is why the revision-2 commit was preceded by a full format pass.
+
+**What this is not:** a GitHub Actions run. The workflow has never executed on GitHub because no
+remote is configured (B4). A local clone of a local repository proves reproducibility of the
+commands; it does not prove the workflow file itself is correct on a hosted runner.
 
 ### 2.7.1 Line endings (a Windows-only failure mode, fixed)
 
@@ -260,10 +275,10 @@ The repo is developed on Windows (`core.autocrlf=true`) and CI runs on Linux, wh
 enforces `endOfLine: "lf"`. Without intervention, a Windows checkout would commit CRLF and break
 `format:check` on Linux.
 
-`.gitattributes` now forces `text=auto eol=lf` for the whole tree. Verified:
+`.gitattributes` now forces `text=auto eol=lf` for the whole tree. Verified on the revision-2 clone:
 
-- `node scripts/check-index-eol.mjs` → `staged text files checked: 64 · with CRLF: none`
-- A fresh clone contains **0** CRLF files across 63 text files.
+- `node scripts/check-index-eol.mjs` → `with CRLF in the index: none (all LF)` → exit 0
+- The clone contains **0** CRLF files.
 
 ### 2.7.2 Generated files are not formatted
 
@@ -288,16 +303,16 @@ proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
 
 ## 4. Known gaps and blockers
 
-| #   | Gap                                                 | Impact                                                                       | Blocked on                                                                      |
-| --- | --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                            | Reviewer sign-off on instruction sequence, token flow, test plan                |
-| B2  | **ADR-0008 not approved**                           | No router code may be written                                                | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages |
-| B3  | **P2 DB not approved**                              | No schema, no migrations                                                     | Reviewer sign-off on the DDL (validated: `verify:schema` 48/48, `negtest` 9/9)  |
-| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, main committed, clean-room clone passes pnpm run verify    | Remote + first GitHub Actions run; **revision-2 clone re-verification pending** |
-| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically                  | Manual faucet claim (TD-11)                                                     |
-| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                        | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                  |
-| B7  | **No exact AMM quote primitive** (OQ-1)             | The AMM leg, the baseline (C1) and the split optimizer cannot be priced      | OQ-1 decision: integer port, simulation quote, or conservative bound            |
-| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)          | "We beat the AMM" is internally consistent only, not independently checkable | OQ-1 first, then populate evidence + commit its hash in the memo                |
+| #   | Gap                                                 | Impact                                                                                                | Blocked on                                                                      |
+| --- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                                                     | Reviewer sign-off on instruction sequence, token flow, test plan                |
+| B2  | **ADR-0008 not approved**                           | No router code may be written                                                                         | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages |
+| B3  | **P2 DB not approved**                              | No schema, no migrations                                                                              | Reviewer sign-off on the DDL (validated: `verify:schema` 48/48, `negtest` 9/9)  |
+| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, `main` committed; **revision-2 clean-room clone passes `pnpm run verify`** (exit 0) | Remote + first GitHub Actions run                                               |
+| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically                                           | Manual faucet claim (TD-11)                                                     |
+| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                                                 | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                  |
+| B7  | **No exact AMM quote primitive** (OQ-1)             | The AMM leg, the baseline (C1) and the split optimizer cannot be priced                               | OQ-1 decision: integer port, simulation quote, or conservative bound            |
+| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)          | "We beat the AMM" is internally consistent only, not independently checkable                          | OQ-1 first, then populate evidence + commit its hash in the memo                |
 
 **B2 was corrected in revision 2.** The previous wording said the reviewer must sign off on
 "`REQUIRE_AMM_LEG` retention". That knob is now **deleted** (ADR-0008 §7.1), not retained — it was
@@ -323,7 +338,8 @@ sign-off is on the quote fill contract and the four-stage freshness model instea
 - **No claim of any confirmed on-chain transaction.** No devnet transaction has been submitted or
   confirmed; no transaction signature appears in any document. There is **no E4 evidence**.
 - No claim that GitHub Actions has run. It has not — there is no remote yet (B4). The same commands
-  _have_ been proven to pass on a fresh clone, but not yet for revision 2.
+  _have_ been proven to pass on a **fresh clone of revision 2** (§2.7), which is the strongest
+  available substitute for a CI run; it is not the same thing as a CI run.
 - No claim that the settlement test matrix (T1–T22) has been executed. Every cell is
   `BLOCKED (TD-11)`.
 - No claim that the P2 migration exists. `drizzle/0000_init.sql` has **not been written**; the DDL

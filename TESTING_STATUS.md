@@ -27,14 +27,14 @@ prototype-pollution → RCE advisory. Both are gone (`SECURITY_STATUS.md` §1.1)
 These are not unit tests, but they are the controls that make every other claim trustworthy, so
 they are recorded here with evidence that they **actually fail when they should**.
 
-| Gate                | Command                            | Negative control                                                                                     | Result                                       |
-| ------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Dependency audit    | `pnpm run verify:audit`            | `pnpm run verify:audit:negtest` — critical, un-allowlisted high, stale entry, unreadable output      | ✅ **5/5 behaved correctly**                 |
-| Schema validation   | `pnpm run verify:schema`           | `pnpm run verify:schema:negtest` — 8 targeted mutations, each removing one review-mandated guarantee | ✅ **9/9 behaved correctly** (48 assertions) |
-| Secret scanning     | `node scripts/scan-secrets.mjs`    | Planted keypair array + literal API key                                                              | ✅ both rules fired                          |
-| Line endings        | `node scripts/check-index-eol.mjs` | 64 files checked in the index; fresh clone checked too                                               | ✅ 0 CRLF                                    |
-| Dependency versions | `pnpm run verify:deps`             | Earlier version silently passed on a parse failure — now fails closed                                | ✅                                           |
-| Clean-room          | `git clone` → install → `verify`   | Caught an unformatted committed document that the working tree did not reveal                        | ✅ exit 0 (rev 1; **rev 2 pending**)         |
+| Gate                | Command                            | Negative control                                                                                     | Result                                            |
+| ------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Dependency audit    | `pnpm run verify:audit`            | `pnpm run verify:audit:negtest` — critical, un-allowlisted high, stale entry, unreadable output      | ✅ **5/5 behaved correctly**                      |
+| Schema validation   | `pnpm run verify:schema`           | `pnpm run verify:schema:negtest` — 8 targeted mutations, each removing one review-mandated guarantee | ✅ **9/9 behaved correctly** (48 assertions)      |
+| Secret scanning     | `node scripts/scan-secrets.mjs`    | Planted keypair array + literal API key                                                              | ✅ both rules fired                               |
+| Line endings        | `node scripts/check-index-eol.mjs` | 64 files checked in the index; fresh clone checked too                                               | ✅ 0 CRLF                                         |
+| Dependency versions | `pnpm run verify:deps`             | Earlier version silently passed on a parse failure — now fails closed                                | ✅                                                |
+| Clean-room          | `git clone` → install → `verify`   | Caught an unformatted committed document that the working tree did not reveal                        | ✅ exit 0 (**rev 2: commit `106f9e1`, 71 files**) |
 
 ```
 PASS  critical advisory present              exit=1 (want 1)

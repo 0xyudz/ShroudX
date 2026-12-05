@@ -37,7 +37,7 @@ withdrawn — see §5.
 | **Schema invariant gate**         | `scripts/validate-schema.mjs` — 48 behavioural assertions over the P2 DDL (uniqueness, transitions, retention)                                 | **48 passed, 0 failed**, exit 0                                                                                           |
 | **Schema gate has teeth**         | `scripts/validate-schema.negtest.mjs` — 8 mutations, each removing one review-mandated guarantee                                               | **9/9 behaved correctly** (each mutation forces a non-zero exit)                                                          |
 | **Line endings**                  | `.gitattributes` forces `eol=lf` in the index, so a Windows checkout cannot break Linux CI formatting                                          | `node scripts/check-index-eol.mjs` → 64 files, 0 CRLF; fresh clone → 0 CRLF                                               |
-| **Clean-room reproducibility**    | The exact CI sequence is executed against a fresh clone before any claim of "CI-ready"                                                         | Fresh clone: `pnpm install --frozen-lockfile` → 0, `pnpm run verify` → 0 (revision 1; **rev 2 pending**)                  |
+| **Clean-room reproducibility**    | The exact CI sequence is executed against a fresh clone before any claim of "CI-ready"                                                         | Fresh clone of rev 2 (`106f9e1`): `pnpm install --frozen-lockfile` → 0, `pnpm run verify` → 0, 22/22, 48/48, 9/9          |
 
 ### 1.1 Dependency vulnerabilities found and fixed
 

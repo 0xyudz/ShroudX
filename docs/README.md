@@ -57,13 +57,22 @@ These three documents exist to make the review answerable. Read them together.
 
 | Doc                         | Contents                                                                                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `24_TRACEABILITY_MATRIX.md` | Every review finding → the document that resolves it, with an evidence tier (E0–E4) per row              |
+| `24_TRACEABILITY_MATRIX.md` | Every review finding → the document that resolves it, with an evidence tier per row                      |
 | `25_OPEN_QUESTIONS.md`      | OQ-1…OQ-9, P2-Q1…P2-Q6 — what is undecided, what evidence closes it, what is blocked while it stays open |
 | `26_DECISION_LOG.md`        | D-001…D-026, W-001…W-012 (withdrawn claims, kept so they cannot return), DF-001…DF-007 (deferrals)       |
 
-**Evidence tiers** used throughout: **E0** design assumption · **E1** source/IDL/package
-inspection · **E2** compiled message · **E3** simulation · **E4** confirmed on-chain.
-**No E4 evidence exists anywhere in this project.**
+**Two evidence scales**, because most of this review is about off-chain artifacts:
+
+- **On-chain (transaction) tiers** — **E0** design assumption · **E1** source/IDL/package
+  inspection · **E2** compiled message · **E3** simulation · **E4** confirmed on-chain.
+  **No E4 evidence exists anywhere in this project.** No transaction has been submitted or
+  confirmed; no signature is claimed in any document.
+- **Off-chain tiers** — **T1** source inspection · **T2** executed test passes · **T3** executed
+  test **plus a negative control proving the test fails when the property is removed**. Config and
+  schema claims are graded on this scale, not stretched onto E2.
+
+Grading a unit test as `E2` would rank it alongside a compiled transaction. The two scales are kept
+separate for exactly that reason. Full definitions: `24_TRACEABILITY_MATRIX.md` §0 and §0.1.
 
 ## ADRs
 

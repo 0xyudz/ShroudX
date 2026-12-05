@@ -126,6 +126,19 @@ deployed release.
 - **Would-be wrong fix to the execution state machine.** A failing assertion was caused by a test
   that skipped `AWAITING_TRADER_SIG`; adding `BUILDING → SUBMITTED` would have permitted
   submitting an **unsigned** transaction. The test was fixed, not the state machine.
+- **Evidence tiers conflated two incommensurable scales.** The traceability matrix and decision log
+  graded config unit tests and PGlite schema assertions as `E2`, which is defined as _compiled
+  Solana message_ — ranking a unit test alongside a compiled transaction. That is the precise
+  conflation the review forbids. Fixed by adding an explicit off-chain scale (`T1` source
+  inspection, `T2` executed test, `T3` executed test + negative control) and re-grading every
+  affected row. Recorded as D-027.
+- **ADR-0004 §10.1/§12.1 overstated compiled coverage.** The evidence table implied the four
+  directions and three compositions were compiled; in fact **one** cell (`usdcToYes` × C-C) was
+  ever built into a message. Added a `Scope` column and an explicit `Executed?` column, and stated
+  that compilation is not execution. _Found while checking the tier claims above._
+- **Traceability summary counts did not match the rows.** The summary claimed 52/4/3/2/4 = 65 across
+  68 rows, and called four withdrawals "the three withdrawals". Recounted mechanically from the
+  table: 60 resolved, 5 blocked-on-execution, 1 escalated to OQ-1, 2 withdrawals, 68 total.
 
 ### Removed
 
@@ -143,8 +156,9 @@ deployed release.
 
 ### Known issues / not done
 
-- ~~No git repository~~ **RESOLVED.** Git initialised, 3 commits on `main`, clean-room clone
-  passes `pnpm run verify`. Remaining gap: no remote, so GitHub Actions has never run. **(B4)**
+- ~~No git repository~~ **RESOLVED.** Git initialised, 4 commits on `main`, clean-room clone of
+  revision 2 (`106f9e1`) passes `pnpm run verify` end to end. Remaining gap: no remote, so GitHub
+  Actions has never run. **(B4)**
 - **ADR-0004 and ADR-0008 are unapproved.** No settlement or routing code may be written. (B1, B2)
 - **P2 database schema is unapproved.** No DDL, no migrations, no `drizzle/0000_init.sql`. (B3)
 - **No exact AMM quote primitive exists** (OQ-1). `@pm-amm/sdk` 0.2.0 ships only
@@ -153,8 +167,8 @@ deployed release.
 - **Devnet RPC faucet is closed** (HTTP 410); funded two-wallet tests are blocked. (TD-11)
 - **No devnet transaction has been confirmed.** No signature is claimed anywhere. **No E4 evidence
   exists.**
-- **CI has never run.** The workflow exists but is unproven on GitHub.
-- **Revision-2 fresh-clone re-verification is pending.** The working-tree gate is green.
+- **CI has never run.** The workflow exists but is unproven on GitHub. The command sequence it runs
+  has been proven on a fresh clone of revision 2 (exit 0).
 
 ---
 
