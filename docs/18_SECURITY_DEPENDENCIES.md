@@ -74,15 +74,15 @@ ATA creation and the MM leg transfer. Amounts always raw base units.
 
 ## 4. Supply-chain controls
 
-| Control         | Implementation                                                                            |
-| --------------- | ----------------------------------------------------------------------------------------- |
-| Lockfile        | `pnpm-lock.yaml` committed; `--frozen-lockfile` in CI                                     |
-| Audit           | `pnpm run verify:audit` (`scripts/audit-deps.mjs`) — see §4.1                             |
-| Install scripts | Allow-list only (`pnpm.onlyBuiltDependencies`)                                            |
-| Provenance      | Record the source URL + hash for the one vendored file                                    |
-| Review          | Every new dependency requires the §1 checklist in `17_DEPENDENCY_POLICY.md`               |
-| Secrets         | Secret scanning in CI; `.env*` gitignored; `.env.example` contains names only, no values  |
-| Line endings    | `.gitattributes` forces LF in the index, so a Windows checkout cannot break CI formatting |
+| Control         | Implementation                                                                                                                                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lockfile        | `pnpm-lock.yaml` committed; `--frozen-lockfile` in CI                                                                                                                                                      |
+| Audit           | `pnpm run verify:audit` (`scripts/audit-deps.mjs`) — see §4.1                                                                                                                                              |
+| Install scripts | Allow-list only (`pnpm.onlyBuiltDependencies`)                                                                                                                                                             |
+| Provenance      | **No vendored file exists today** (revision 3, R3-05 — the helper this row referred to is not in `@pm-amm/sdk` 0.2.0). Any ported quote code is first-party and needs source URL + upstream version + hash |
+| Review          | Every new dependency requires the §1 checklist in `17_DEPENDENCY_POLICY.md`                                                                                                                                |
+| Secrets         | Secret scanning in CI; `.env*` gitignored; `.env.example` contains names only, no values                                                                                                                   |
+| Line endings    | `.gitattributes` forces LF in the index, so a Windows checkout cannot break CI formatting                                                                                                                  |
 
 ### 4.1 The audit gate, and why it is not `pnpm audit || true`
 

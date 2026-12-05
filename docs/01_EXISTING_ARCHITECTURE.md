@@ -93,7 +93,8 @@ no_supply + reserve_no)`. A winning token is always redeemable for 1 USDC.
    every mutative instruction accrues first.
    → **A quote computed from stored reserves over-promises output by ~15–80% on an idle
    market and fails with `SlippageExceeded (6007)`.** Reserves MUST be rescaled to `now`
-   before quoting (`marketState()` in the official helper file).
+   before quoting. **There is no `marketState()` helper to do it** — revision 3 corrected this
+   line, which cited one (`05_INTEGRATION_VERIFICATION_PM_AMM.md` §2.3.1, OQ-1).
 4. **Resolution is manual and authority-only.** There is **no oracle**. The market
    `authority` decides the outcome. This is a trust assumption SHROUDX must surface, not
    hide (`09_TRUST_ASSUMPTIONS.md` T-07).
@@ -107,19 +108,39 @@ no_supply + reserve_no)`. A winning token is always redeemable for 1 USDC.
 
 ## 4. Integration surface SHROUDX will use
 
-| Purpose                      | SDK entry point                                                       | Notes                                        |
-| ---------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
-| Read markets                 | `PmAmmClient.readOnly` + `fetchMarkets(client, pdas)`                 | batched, one RPC call                        |
-| Exact quotes (6 directions)  | official `quoteSwap` / `minOutput` / `marketState` helpers            | must be vendored + tested                    |
-| Build settlement tx          | `client.ix.swap` (raw builder)                                        | needed because settlement is a _composed_ tx |
-| Ensure ATAs                  | `createAssociatedTokenAccountIdempotentInstruction` ×2                | required by `ix.swap`                        |
-| SPL legs (MM inventory fill) | `@solana/spl-token` `createTransferInstruction`                       | real token movement                          |
-| Confirmation                 | `Connection.confirmTransaction` with blockhash + lastValidBlockHeight | no fire-and-forget                           |
+| Purpose                      | SDK entry point                                                       | Notes                                         |
+| ---------------------------- | --------------------------------------------------------------------- | --------------------------------------------- |
+| Read markets                 | `PmAmmClient.readOnly` + `fetchMarkets(client, pdas)`                 | batched, one RPC call                         |
+| Exact quotes (6 directions)  | **none shipped** — must be built (OQ-1)                               | no `quoteSwap`/`marketState` exists; see §4.1 |
+| Build settlement tx          | `client.ix.swap` (raw builder)                                        | needed because settlement is a _composed_ tx  |
+| Ensure ATAs                  | `createAssociatedTokenAccountIdempotentInstruction` ×2                | required by `ix.swap`                         |
+| SPL legs (MM inventory fill) | `@solana/spl-token` `createTransferInstruction`                       | real token movement                           |
+| Confirmation                 | `Connection.confirmTransaction` with blockhash + lastValidBlockHeight | no fire-and-forget                            |
 
 `client.send.swap` is **not** usable for SHROUDX settlement: it signs and sends a
 single-instruction transaction with the wallet provider, whereas SHROUDX needs a
 two-signer atomic transaction (trader + market maker) carrying a memo commitment.
 This is a deliberate architectural divergence and is recorded in `adr/ADR-0004`.
+
+### 4.1 The exact-quote gap (revision 3, R3-05)
+
+The "Exact quotes" row above was corrected from `quoteSwap`/`minOutput`/`marketState` helpers to
+**"none shipped"**. The reasons, from enumerating the installed `@pm-amm/sdk` 0.2.0 package:
+
+- `grep -r "quoteSwap" dist/` → **0 hits**; `grep -r "marketState" dist/` → **0 hits**.
+- The only quote-shaped export is `estimateSwapOutput(reserveYes, reserveNo, lEff, amountIn, side)`,
+  typed `number`, whose own source comment reads "Client-side pm-AMM math (float64, for display /
+  off-chain preview)".
+- The semantics SHROUDX needs — `SWAP_FEE_BPS = 200` taken off the input on a buy and off the curve
+  output on a sell, and reserves rescaled from `lastAccrualTs` to the target slot — exist in
+  `swap.rs`/`accrual.rs`, **not** in a callable SDK helper.
+
+So an exact quote must be **built**, not called. The three candidate approaches are an integer port
+of `accrual.rs` + `pm_math.rs`, a `simulateTransaction`-based quote, or a conservative bound —
+**undecided (OQ-1)**. This is not a convenience gap: `ADR-0008` C1 makes the AMM baseline
+mandatory for every route, so with no exact quote **no route of any kind can be produced**, including
+MM-only. The full package-enumeration evidence is in
+`05_INTEGRATION_VERIFICATION_PM_AMM.md` §2.3.1.
 
 ## 5. Structural observations
 

@@ -51,8 +51,15 @@ signature recorded at settlement is the primary key, and the chain is the author
 Stored reserves are as of `lastAccrualTs`; `L_eff` decays. Quoting stored reserves
 over-promises by 15–80% on an idle market and fails with `SlippageExceeded (6007)`.
 Note: the **official quickstart** (`examples/quickstart-devnet/index.cjs`) itself quotes
-against unrescaled reserves — copying it verbatim would ship this bug. SHROUDX uses only
-the vendored `marketState()`/`quoteSwap()` helpers, with a golden test.
+against unrescaled reserves — copying it verbatim would ship this bug.
+
+**Revision 3 correction (R3-05).** The mitigation here previously read "SHROUDX uses only the
+vendored `marketState()`/`quoteSwap()` helpers, with a golden test." **No such helper exists in
+`@pm-amm/sdk` 0.2.0** (`05_INTEGRATION_VERIFICATION_PM_AMM.md` §2.3.1). F-05 is therefore
+**open and unimplemented**, not mitigated: SHROUDX must rescale reserves to `now` itself, and the
+exact-quote primitive that would do it is OQ-1. This finding is _more_ dangerous than recorded,
+because the design's mandatory AMM baseline (ADR-0008 C1) depends on the very computation that
+does not exist.
 
 ### F-06 — HIGH — Documentation is internally inconsistent (3 conflicting signatures)
 

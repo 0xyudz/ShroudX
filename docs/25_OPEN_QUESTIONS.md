@@ -6,27 +6,44 @@ An open question is only useful if it says what would answer it. Every entry bel
 **decision needed**, the **evidence that closes it**, **who must decide**, and **what is blocked**
 while it stays open. Nothing here is silently decided elsewhere in the documentation.
 
+**Revision 3 changes to this register.** No question was closed and none was marked resolved. Three
+entries were corrected because they described a system the documents no longer describe:
+
+| #   | Change                                                                                                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | **OQ-1** now states explicitly that an intent can be **accepted but not routed** while it is open, that MM-only is not an escape hatch, and that substituting `estimateSwapOutput` is not a permitted resolution (R3-05) |
+| 2   | **OQ-3** no longer implies the product is routable if C-B is disabled — it is not, while OQ-1 is open (R3-06)                                                                                                            |
+| 3   | **OQ-9** corrected the salt's location from `intent_secrets.commitment_salt` to `intent_commitments.commitment_salt`, and added the permanent-retention residual (R3-02)                                                 |
+| 4   | **P2-Q7 … P2-Q9 added.** `26_DECISION_LOG.md` cited these three questions from DF-008…DF-010 before they existed here — the citations dangled. They now exist, with the evidence required to close each one              |
+
+**OQ-1 is the only question that blocks the product from working at all.** Every other open question
+blocks a capability, a claim, or a refinement. That distinction is stated here so the register cannot
+be read as a flat list of equally weighted items.
+
 ---
 
 ## 0. Summary
 
-| ID       | Question                                                                                                  | Blocks                                                             | Severity     |
-| -------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------ |
-| **OQ-1** | How is an exact, fee- and accrual-correct AMM quote obtained?                                             | **The split optimizer, the AMM baseline (C1), the entire AMM leg** | **Critical** |
-| OQ-2     | Does a trader's wallet display SPL transfer amounts well enough for MM-only's guarantee to be meaningful? | MM-only (C-B) product viability                                    | High         |
-| OQ-3     | Should MM-only (C-B) be enabled at all in v1?                                                             | Router feasible set                                                | High         |
-| OQ-4     | Is SPL `approve` delegation preferable to MM co-signing?                                                  | Settlement latency design                                          | Medium       |
-| OQ-5     | Does the 1232-byte v0 limit hold for C-C across all four directions?                                      | C-C feasibility                                                    | Medium       |
-| OQ-6     | What happens if the market resolves between quote and submission?                                         | Failure taxonomy                                                   | Medium       |
-| OQ-7     | Can the AMM baseline become independently verifiable on-chain?                                            | The "we beat the AMM" claim                                        | High         |
-| OQ-8     | Must pre-settlement artifacts be encrypted at rest?                                                       | Privacy claim strength                                             | High         |
-| OQ-9     | Is the salted commitment sufficient to defeat enumeration?                                                | Privacy claim strength                                             | Medium       |
-| P2-Q1    | Is 90 d / 1 y the right retention split?                                                                  | Retention implementation                                           | Medium       |
-| P2-Q2    | Encrypt `amm_quote_json`, `quotes.*_raw`, `candidates_json`, `plan_json`?                                 | (same as OQ-8)                                                     | —            |
-| P2-Q3    | Does the transition trigger hold under real concurrency?                                                  | State-machine correctness                                          | High         |
-| P2-Q4    | Is `FOR UPDATE` on `rfq_participants` the right mutex for version allocation?                             | Quote revision correctness                                         | Medium       |
-| P2-Q5    | Populate `receipts.amm_baseline_evidence` in v1 or defer?                                                 | (depends on OQ-1)                                                  | —            |
-| P2-Q6    | Is concurrent MM inventory exposure in scope for v1?                                                      | MM over-commitment risk                                            | Medium       |
+| ID       | Question                                                                                                     | Blocks                                                                                              | Severity     |
+| -------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------ |
+| **OQ-1** | How is an exact, fee- and accrual-correct AMM quote obtained?                                                | **The split optimizer, the AMM baseline (C1), routing of any kind** — but **not** intent acceptance | **Critical** |
+| OQ-2     | Does a trader's wallet display SPL transfer amounts well enough for MM-only's guarantee to be meaningful?    | MM-only (C-B) product viability                                                                     | High         |
+| OQ-3     | Should MM-only (C-B) be enabled at all in v1?                                                                | Router feasible set (only once OQ-1 closes)                                                         | High         |
+| OQ-4     | Is SPL `approve` delegation preferable to MM co-signing?                                                     | Settlement latency design                                                                           | Medium       |
+| OQ-5     | Does the 1232-byte v0 limit hold for C-C across all four directions?                                         | C-C feasibility                                                                                     | Medium       |
+| OQ-6     | What happens if the market resolves between quote and submission?                                            | Failure taxonomy                                                                                    | Medium       |
+| OQ-7     | Can the AMM baseline become independently verifiable on-chain?                                               | The "we beat the AMM" claim                                                                         | High         |
+| OQ-8     | Must pre-settlement artifacts be encrypted at rest?                                                          | Privacy claim strength                                                                              | High         |
+| OQ-9     | Is the salted commitment sufficient to defeat enumeration?                                                   | Privacy claim strength                                                                              | Medium       |
+| P2-Q1    | Is 90 d / 1 y the right retention split?                                                                     | Retention implementation                                                                            | Medium       |
+| P2-Q2    | Encrypt `amm_quote_json`, `quotes.*_raw`, `candidates_json`, `plan_json`?                                    | (same as OQ-8)                                                                                      | —            |
+| P2-Q3    | Does the transition trigger hold under real concurrency?                                                     | State-machine correctness                                                                           | High         |
+| P2-Q4    | Is `FOR UPDATE` on `rfq_participants` the right mutex for version allocation?                                | Quote revision correctness                                                                          | Medium       |
+| P2-Q5    | Populate `receipts.amm_baseline_evidence` in v1 or defer?                                                    | (depends on OQ-1)                                                                                   | —            |
+| P2-Q6    | Is concurrent MM inventory exposure in scope for v1?                                                         | MM over-commitment risk                                                                             | Medium       |
+| P2-Q7    | Is a permanently retained commitment salt acceptable, or is a keyed/renewable scheme required?               | Any claim of complete erasure; DF-008                                                               | Medium       |
+| P2-Q8    | Must `intent_commitments` be physically separated (schema/tablespace/host), or is logical separation enough? | Strength of the R3-02 retention guarantee; DF-009                                                   | Low          |
+| P2-Q9    | Should `baseline_reason` distinguish `QUOTE_PRIMITIVE_UNAVAILABLE` from `ACCRUAL_MODEL_UNAVAILABLE` in v1?   | Auditability of a refused route; DF-010                                                             | Low          |
 
 ---
 
@@ -69,6 +86,22 @@ priced into the trader's slippage.
 **Blocked while open:** `PredictPort.quoteSwap` implementation; `routing/amm-concavity.test.ts`;
 the split optimizer; `receipts.amm_baseline_evidence` (OQ-7); any AMM-leg settlement.
 
+**What is _not_ blocked while open — and this is the R3-05 correction.** An intent can be
+**accepted** and an RFQ can be opened and quoted by MMs. What cannot happen is **routing**:
+`rfq_sessions.baseline_state` cannot reach `AVAILABLE`, so no candidate (C-A, C-B or C-C) may be
+generated and the router fails closed with `AMM_BASELINE_REQUIRED`
+(`13_DATABASE_DESIGN.md` §2.7.3, `ADR-0008` §2.1.1, `ADR-0004` §13.1). MM-only is **not** an escape
+hatch, because C2 requires the MM to beat a baseline that does not exist. The alternative — refusing
+to accept the intent — was considered and rejected: it would conflate "we cannot price this now"
+with "this intent is invalid", and would make the product unusable whenever any one prerequisite
+lags. An intent that never becomes routable expires and is reported as `EXPIRED` with its blocking
+reason, never as a silent success.
+
+**Not permitted as a resolution:** substituting `estimateSwapOutput` for an exact quote. It is
+`number`-typed, documented "client-side, for preview", and does not model accrual. Using it would
+produce a baseline that can be wrong by more than the trader's slippage tolerance — worse than no
+baseline, because it would be believed (`ADR-0004` §11.2).
+
 ---
 
 ## OQ-2 — Does a wallet display SPL transfer amounts well enough for MM-only's guarantee?
@@ -94,8 +127,11 @@ restricted/disabled (OQ-3).
 beats the AMM. But its minimum-output guarantee is weaker than the AMM path (OQ-2). Enabling it is
 a **product** decision, not a technical one.
 
-**If disabled:** the feasible set is AMM-only ∪ split. C2 (MM must beat the AMM) still holds, and
-the product still works with zero MMs.
+**If disabled:** the feasible set is AMM-only ∪ split. C2 (MM must beat the AMM) still holds. The
+product works with zero market makers **for markets whose AMM eligibility prerequisites hold** —
+which today is no market at all, because E7 (an exact quote primitive) fails (OQ-1,
+`13_DATABASE_DESIGN.md` §2.7.2). Disabling C-B does **not** make the system routable while OQ-1 is
+open; it only narrows the feasible set once OQ-1 closes.
 
 **Evidence required to close:** an explicit product decision recorded in `26_DECISION_LOG.md`, with
 the disclosure text that will accompany C-B if it is enabled.
@@ -193,12 +229,27 @@ mm_allowlist}))` — is a **key-independent offline oracle**: the commitment is 
 retained permanently, and it is computed over the two fields the ciphertext protects. For typical
 trade sizes, brute-forcing plausible `(amount_raw, min_out_raw)` pairs is cheap.
 
-**The proposed fix** is a random 32-byte salt in `intent_secrets.commitment_salt`. With the salt,
-the commitment binds without being enumerable **without the salt**.
+**The fix adopted in revision 3** is a random 32-byte salt in
+`intent_commitments.commitment_salt`. With the salt, the commitment binds without being enumerable
+**without the salt**.
 
-**What remains true after the fix:** an attacker holding _both_ the salt and the commitment can
-still brute-force. The salt lives in `intent_secrets` — the same trust boundary as the ciphertext —
-so this is not a regression, but it is not a zero-knowledge commitment either (TD-15).
+**The salt's location and retention are themselves the R3-02 correction.** Revision 2 put the salt in
+`intent_secrets`, next to the ciphertext that the retention job deletes 90 days after the intent goes
+terminal — which would have destroyed the salt exactly when historical receipt verification needs
+it. The salt now lives in its own table, `intent_commitments`, which has **no delete path at all**:
+no statement in the retention job, no grant to the retention role, and an append-only trigger
+(`ADR-0006` §5.1.1, `13_DATABASE_DESIGN.md` §2.5.3). It is never published on-chain — the memo
+carries the commitment digest only — and it is never returned to a market maker or included in a
+receipt. Excluding the row from the deletion `WHERE` clause was explicitly rejected as the mechanism:
+a rule that says "delete everything except this one row" is a rule a future edit silently breaks.
+
+**What remains true after the fix:** an attacker holding _both_ the salt and the commitment can still
+brute-force. The salt is inside the platform trust boundary (readable by the app role under audit,
+the owning trader, and an operator/auditor break-glass) and is never published, so this is not a
+regression — but it is not a zero-knowledge commitment either (TD-15). **The permanent-retention
+obligation is itself a residual risk:** the salt can never be deleted or rotated, so a database
+compromise plus a candidate-guess set is a permanent exposure. That is accepted in exchange for
+historical receipt verifiability and is recorded as trust assumption T-17.
 
 **Evidence required to close:** a test demonstrating (a) that an unsalted commitment over a small
 amount space is enumerable in bounded time, and (b) that the salted form is not, for the same
@@ -269,6 +320,82 @@ latency is wasted and the trader must re-route.
 
 **Evidence required to close:** an inventory-reservation design, or an explicit decision to accept
 the failure mode with the disclosed mitigation.
+
+---
+
+## P2-Q7 — Is a permanently retained commitment salt acceptable, or is a keyed/renewable scheme required?
+
+**Why it is open.** R3-02 moved the commitment salt out of `intent_secrets` (which the retention job
+deletes) into `intent_commitments`, which is **append-only and never purged** (D-028, D-029). That is
+what makes a historical receipt re-verifiable years later, and it is also why a user who deletes their
+account still leaves a salt behind. The salt is not personal data on its own — it is 32 random bytes
+with no link to a wallet — but it is a permanent row keyed by `intent_id`, and the erasure promise is
+therefore incomplete by construction.
+
+The alternative is a **keyed or renewable commitment**: `commitment = H(key_epoch, salt, fields)`, where
+`key_epoch` is destroyed on a schedule, so a receipt is verifiable only while its epoch key exists.
+That trades permanent verifiability for time-bounded erasure. It is a real design choice, not a
+detail, and it cannot be made by the implementation.
+
+**Current position:** permanent retention is the **adopted** behaviour (D-028), and the residual is
+**disclosed** in `08_PRIVACY_MODEL.md` and `20_OPERATIONS.md` §7.1. It is **not** claimed that erasure
+is complete.
+
+**Evidence required to close:** a retention/erasure requirement from the product or compliance side
+that states whether historical receipts must remain verifiable indefinitely. Absent that requirement,
+any answer is engineering judgement and must be labelled as such.
+
+**Blocked while open:** nothing in v1 — the current behaviour is implemented and documented. What is
+blocked is any **stronger erasure claim**, which is why the privacy documents say "disclosed residual"
+rather than "deleted".
+
+---
+
+## P2-Q8 — Must `intent_commitments` be physically separated, or is logical separation enough?
+
+**Why it is open.** The R3-02 guarantee rests on three mechanisms, all of which are **logical**:
+(1) the retention job contains no `DELETE` against the table, (2) the retention role has no grant on
+it, and (3) `reject_mutation()` blocks `UPDATE`/`DELETE` at the trigger level. All three fail together
+if someone connects as the table owner and issues `TRUNCATE`, or if a future migration drops the
+trigger. Physical separation — a separate schema, tablespace, database or host with independent
+credentials — would make the salt survive a mistake in the primary database.
+
+**Current position:** logical separation only. The trade-off is operational: a second database is a
+second backup/restore path, a second failure mode, and a second thing to keep consistent, for a table
+that holds one row per intent.
+
+**Evidence required to close:** a threat that the logical controls demonstrably do not cover, or an
+explicit decision that the operational cost is not worth it for v1.
+
+**Blocked while open:** no claim that the salt is protected from a **privileged** operator or a
+destructive migration. The documents say "append-only, no grant, trigger-enforced" — not "tamper-proof".
+
+---
+
+## P2-Q9 — Should `baseline_reason` distinguish the two unavailability causes in v1?
+
+**Why it is open.** `rfq_sessions.baseline_reason` has five values (D-034):
+`QUOTE_PRIMITIVE_UNAVAILABLE`, `MARKET_STATE_UNAVAILABLE`, `MARKET_NOT_EXECUTABLE`,
+`ACCRUAL_MODEL_UNAVAILABLE`, `BASELINE_STALE`. Today **both** `QUOTE_PRIMITIVE_UNAVAILABLE` and
+`ACCRUAL_MODEL_UNAVAILABLE` are caused by the same underlying gap (OQ-1: no exact quote primitive, so
+no accrual-correct quote either), so the distinction is **untestable** — no code path can produce one
+without the other. An enum value that cannot be reached is a value nobody can verify.
+
+The same question applies one level up: `13_DATABASE_DESIGN.md` §2.7.2 defines E1–E8, but the
+**evaluation of E1–E8 is not stored per routing attempt**. `baseline_reason` records the coarse cause;
+it does not record which prerequisite failed, in what order they were checked, or what the observed
+values were. So "why was this intent refused" is answerable only from logs.
+
+**Current position:** keep all five values (the schema is written and the pairing `CHECK`s are tested),
+accept that two of them are currently indistinguishable in practice, and do **not** add a per-attempt
+prerequisite-evaluation table in v1.
+
+**Evidence required to close:** either OQ-1 closing (which would make the two causes genuinely
+distinct and testable), or a decision that per-attempt E1–E8 auditing is required, which would mean a
+new table and a new write path on the hot route.
+
+**Blocked while open:** any claim that a refused route is **fully auditable from the database**. It is
+auditable from logs, and the coarse reason is stored; the prerequisite-level detail is not.
 
 ---
 

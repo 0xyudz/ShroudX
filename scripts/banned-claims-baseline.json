@@ -1,0 +1,1031 @@
+[
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-03",
+    "text": "`AMM_MIN_SHARE_BPS` floor is **rejected and removed**: routing is a constrained optimizer over",
+    "hash": "1ac19241992bd2c3",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-03",
+    "text": "- `AMM_MIN_SHARE_BPS` and the entire minimum-share concept.",
+    "hash": "2789db32c6a6d834",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-04",
+    "text": "- **`SHROUDX_ROUTING_REQUIRE_AMM_LEG`** — deleted from the config schema, the type, `.env.example`",
+    "hash": "66048afda2a64a85",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-04",
+    "text": "`routing.requireAmmLeg` is **deleted**.",
+    "hash": "f4969b7cabbb95f5",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-05",
+    "text": "- **`02_TECHNICAL_DEBT.md`** — PD-5 corrected (the cited `marketState()` helper does not exist);",
+    "hash": "180ccf08fd30205d",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-05",
+    "text": "claim withdrawn; the nonexistent `quoteSwap` SDK helper corrected; retention table aligned with",
+    "hash": "1b35ac82899d7f86",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-05",
+    "text": "- The claim that `@pm-amm/sdk` ships `marketState()`/`quoteSwap()` helpers. It does not.",
+    "hash": "4a47a0a208dcdbb4",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-06",
+    "text": "always-available path\"; it is now conditional on E1–E8 with the canonical list cited, and states",
+    "hash": "44e510d3708e3d58",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-07",
+    "text": "- **(revision 3)** The claim that \"every intent is priced against the AMM\" (W-017) and \"the AMM is",
+    "hash": "1f173f31d489aac7",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-07",
+    "text": "- **`11_SYSTEM_ARCHITECTURE.md`** revised: \"pm-AMM is in every settlement\" removed; \"router blends",
+    "hash": "bff9343b5aa50dd9",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-09",
+    "text": "\"amounts are never persisted in plaintext\", \"`unsigned_tx_b64` contains only public data\",",
+    "hash": "58e21812274f38b4",
+    "reason": "changelog 'Removed' list: names the withdrawn claims so the retraction is recorded"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-10",
+    "text": "mandatory), and the withdrawal of \"provably optimal\" in favour of a tested concavity",
+    "hash": "1fc04c575309c263",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "CHANGELOG.md",
+    "rule": "B-10",
+    "text": "- The claims \"provably optimal routing\", \"the AMM baseline is independently verifiable on-chain\",",
+    "hash": "6f0b289436aa7d5c",
+    "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
+  },
+  {
+    "file": "docs/01_EXISTING_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "| Exact quotes (6 directions)  | **none shipped** — must be built (OQ-1)                               | no `quoteSwap`/`marketState` exists; see §4.1 |",
+    "hash": "8e1f9c743536f566",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/01_EXISTING_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "before quoting. **There is no `marketState()` helper to do it** — revision 3 corrected this",
+    "hash": "a18fbf107f2d19b7",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/01_EXISTING_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "The \"Exact quotes\" row above was corrected from `quoteSwap`/`minOutput`/`marketState` helpers to",
+    "hash": "c8edea7971875b79",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/01_EXISTING_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "- `grep -r \"quoteSwap\" dist/` → **0 hits**; `grep -r \"marketState\" dist/` → **0 hits**.",
+    "hash": "cdd57b9d5b79afbf",
+    "reason": "evidence line: records a grep / package enumeration that returned zero hits for the phrase"
+  },
+  {
+    "file": "docs/02_TECHNICAL_DEBT.md",
+    "rule": "B-08",
+    "text": "| TD-3  | **Market-maker quotes executed as SPL transfers, not an on-chain MM vault program**                  | Writing and auditing a custom on-chain program is out of scope and would be unaudited (",
+    "hash": "d841baab8493568e",
+    "reason": "debt-register row TD-3 disclosing that there is NO trustless MM collateral — the phrase states an absent guarantee, not a claimed one"
+  },
+  {
+    "file": "docs/04_SECURITY_FINDINGS.md",
+    "rule": "B-05",
+    "text": "vendored `marketState()`/`quoteSwap()` helpers, with a golden test.\" **No such helper exists in",
+    "hash": "57e907d6f12efa37",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/05_INTEGRATION_VERIFICATION_PM_AMM.md",
+    "rule": "B-05",
+    "text": "**Revision 3 amendment (R3-05).** §2.3 previously marked `quoteSwap`, `minOutput` and",
+    "hash": "0882a49fe97f50d0",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/05_INTEGRATION_VERIFICATION_PM_AMM.md",
+    "rule": "B-05",
+    "text": "This table previously listed `quoteSwap`, `minOutput` and `marketState` as facts **verified from",
+    "hash": "4a61f2506820905b",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/05_INTEGRATION_VERIFICATION_PM_AMM.md",
+    "rule": "B-05",
+    "text": "| `grep \"quoteSwap\" dist/`          | **0 hits**                                                               |",
+    "hash": "8d14ac1695f5f898",
+    "reason": "evidence line: records a grep / package enumeration that returned zero hits for the phrase"
+  },
+  {
+    "file": "docs/05_INTEGRATION_VERIFICATION_PM_AMM.md",
+    "rule": "B-05",
+    "text": "#### 2.3.1 Correction (revision 3, R3-05) — there is no `quoteSwap`/`marketState` helper",
+    "hash": "c7f25aa9b2caa882",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/06_PRODUCT_REQUIREMENTS.md",
+    "rule": "B-08",
+    "text": "described as anonymous, untraceable, fully confidential, or trustless.",
+    "hash": "3391ad03729c51fc",
+    "reason": "requirement forbidding the product from being described as anonymous, untraceable, fully confidential or trustless"
+  },
+  {
+    "file": "docs/08_PRIVACY_MODEL.md",
+    "rule": "B-08",
+    "text": "| \"Fully confidential\" / \"zero-knowledge\"                                    | Not implemented. No ZK, TEE, threshold or MPC construction exists (`ADR-0005`).     |",
+    "hash": "620b3604b805ebe6",
+    "reason": "forbidden-claims table: the left cell quotes the marketing claim, the right cell states 'Not implemented' and why (no ZK/TEE/threshold/FHE/MPC)"
+  },
+  {
+    "file": "docs/08_PRIVACY_MODEL.md",
+    "rule": "B-08",
+    "text": "| \"Trustless\" / \"non-custodial settlement with no trusted party\"             | The backend builds the transaction; that is a trusted party.                        |",
+    "hash": "e93b5ecdaadf77e1",
+    "reason": "forbidden-claims table: the left cell quotes the marketing claim, the right cell states that the backend builds and can read the transaction"
+  },
+  {
+    "file": "docs/08_PRIVACY_MODEL.md",
+    "rule": "B-08",
+    "text": "| \"Anonymous\" / \"untraceable\" / \"private on-chain\"                           | The settled transaction is fully public.                                            |",
+    "hash": "fd498f3c1f858939",
+    "reason": "forbidden-claims table: the left cell quotes the marketing claim, the right cell states what is actually true and why the claim is refused"
+  },
+  {
+    "file": "docs/09_TRUST_ASSUMPTIONS.md",
+    "rule": "B-08",
+    "text": "| \"Your trade is completely private / anonymous / untraceable.\" | The settled transaction is fully public.                                     |",
+    "hash": "4447792bd1e0568e",
+    "reason": "trust-disclosure table: quotes the claim the product must never make and states that settlement is fully public"
+  },
+  {
+    "file": "docs/09_TRUST_ASSUMPTIONS.md",
+    "rule": "B-08",
+    "text": "> live, so **we can see your trade too**: SHROUDX is not trustless and does not protect your",
+    "hash": "77e15f19bd9bac2c",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/10_FEATURE_ACCEPTANCE_CRITERIA.md",
+    "rule": "B-08",
+    "text": "| C7  | **The privacy claim in `08` §8 is the only claim in UI copy**  | Copy review checklist in CI (grep for banned words: \"anonymous\", \"untraceable\", \"ZK\", \"trustless\") |",
+    "hash": "c661a7a1c5072f55",
+    "reason": "acceptance criterion C7: the only privacy wording permitted in UI copy is the forbidden-claims list in `08` §8"
+  },
+  {
+    "file": "docs/11_SYSTEM_ARCHITECTURE.md",
+    "rule": "B-03",
+    "text": "| Applies a minimum AMM share                          | **No floor exists.** `AMM_MIN_SHARE_BPS` and `REQUIRE_AMM_LEG` are deleted                  |",
+    "hash": "0aa8fa609dcaad98",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/11_SYSTEM_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "`marketState`, `quoteSwap` and `l_effective` returns zero hits. `quoteSwap` above is a **contract",
+    "hash": "270ab9c108a29b45",
+    "reason": "evidence line: records a grep / package enumeration that returned zero hits for the phrase"
+  },
+  {
+    "file": "docs/11_SYSTEM_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "quoteSwap(req: SwapQuoteRequest): Promise<SwapQuote>;",
+    "hash": "cf93007cfba9367a",
+    "reason": "port interface declaration: `quoteSwap` is a method the project MUST implement, with a docblock stating it is NOT IMPLEMENTED and that resolution is OQ-1"
+  },
+  {
+    "file": "docs/11_SYSTEM_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "**Correction:** an earlier revision described `quoteSwap` as a \"vendored official helper",
+    "hash": "d9b424657acf36e3",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/11_SYSTEM_ARCHITECTURE.md",
+    "rule": "B-05",
+    "text": "| 6   | `quoteSwap` described as a vendored official helper that does not exist                     | §4.2         |",
+    "hash": "fdfd9163ff1fc545",
+    "reason": "revision-3 defect table row 6: records that `quoteSwap` was previously described as a vendored helper that does not exist"
+  },
+  {
+    "file": "docs/11_SYSTEM_ARCHITECTURE.md",
+    "rule": "B-07",
+    "text": "| 1   | \"pm-AMM is in every settlement\" — false for MM-only execution                               | §3 row 8, §5 |",
+    "hash": "69e928f1b6a559e1",
+    "reason": "revision-3 defect table row 1: records the retracted claim as false and points at the sections that replace it"
+  },
+  {
+    "file": "docs/12_DOMAIN_MODEL.md",
+    "rule": "B-03",
+    "text": "**Revision 3 correction to this union.** It previously carried **`AMM_SHARE_BELOW_FLOOR`**. That",
+    "hash": "a33351d8794ac97f",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/12_DOMAIN_MODEL.md",
+    "rule": "B-03",
+    "text": "for an MM-only trade would fabricate an AMM execution. §3 drops `AMM_SHARE_BELOW_FLOOR` — a domain",
+    "hash": "cc020aec2e413bae",
+    "reason": "header summary of the revision-3 change: `AMM_SHARE_BELOW_FLOOR` is DROPPED from the domain-error union"
+  },
+  {
+    "file": "docs/12_DOMAIN_MODEL.md",
+    "rule": "B-03",
+    "text": "code encoded the 25% `AMM_MIN_SHARE_BPS` floor, which was rejected and deleted (ADR-0008 §7) — a",
+    "hash": "eb7b81658448897e",
+    "reason": "correction note: the removed domain code encoded the rejected 25% floor and must not return"
+  },
+  {
+    "file": "docs/13_DATABASE_DESIGN.md",
+    "rule": "B-02",
+    "text": "**Resolving the append-only conflict.** Revision 1 put `verification_status`, `verification_json`",
+    "hash": "34c70e7f3a4aafcc",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/13_DATABASE_DESIGN.md",
+    "rule": "B-05",
+    "text": "| E7  | **An exact, fee- and accrual-correct quote can be computed**                     | `PredictPort.quoteSwap` — **not implemented, OQ-1**            | `AMM_BASELINE_REQUIRED`       |",
+    "hash": "ac3ce72785af8c10",
+    "reason": "prerequisite table row E7: names `PredictPort.quoteSwap` as the dependency that is NOT IMPLEMENTED (OQ-1), which is exactly why the AMM leg is conditional"
+  },
+  {
+    "file": "docs/13_DATABASE_DESIGN.md",
+    "rule": "B-07",
+    "text": "different claim from \"every intent is priced against the AMM\".",
+    "hash": "9c993d71996b3778",
+    "reason": "closing sentence of §2.7.3: explicitly distinguishes the corrected behaviour from the retracted 'every intent is priced against the AMM'"
+  },
+  {
+    "file": "docs/13_DATABASE_DESIGN.md",
+    "rule": "B-10",
+    "text": "independently verifiable on-chain.",
+    "hash": "3af1eb7c9f24648e",
+    "reason": "states the platform may NOT claim the baseline is independently verifiable on-chain until `amm_baseline_evidence` is populated and hash-committed in the memo"
+  },
+  {
+    "file": "docs/14_API_SPECIFICATION.md",
+    "rule": "B-03",
+    "text": "**Revision 3 correction.** `AMM_SHARE_BELOW_FLOOR` was removed: it encoded the 25%",
+    "hash": "3f1e55243f4128fd",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/14_API_SPECIFICATION.md",
+    "rule": "B-03",
+    "text": "1. **§2 error codes** listed `AMM_SHARE_BELOW_FLOOR` — the code for the **rejected 25% floor** — and",
+    "hash": "6c8a452fe1403a56",
+    "reason": "header list of revision-3 defects: names the removed error code and the rejected policy it encoded"
+  },
+  {
+    "file": "docs/14_API_SPECIFICATION.md",
+    "rule": "B-03",
+    "text": "`\"routing\": { \"mmShareBps\": 4000, \"ammShareBps\": 6000 }`. Two problems:",
+    "hash": "6dc550b9030cadba",
+    "reason": "correction note quoting the exact response field that was removed and why a share field must not exist in the wire format"
+  },
+  {
+    "file": "docs/14_API_SPECIFICATION.md",
+    "rule": "B-03",
+    "text": "`AMM_MIN_SHARE_BPS` floor, which was rejected and deleted (`ADR-0008` §7). A stable API error code",
+    "hash": "8381e510081a93c2",
+    "reason": "correction note: states the removed code encoded the rejected floor and that a code for a deleted policy is worse than dead code"
+  },
+  {
+    "file": "docs/14_API_SPECIFICATION.md",
+    "rule": "B-03",
+    "text": "| 6   | `no-amm-share-field-anywhere`               | No response body contains `mmShareBps`/`ammShareBps`/`ammShare`; the deleted floor cannot reappear in the wire format          |",
+    "hash": "850c4e1426b0b069",
+    "reason": "correction note quoting the exact response field that was removed and why a share field must not exist in the wire format"
+  },
+  {
+    "file": "docs/15_SEQUENCE_DIAGRAMS.md",
+    "rule": "B-02",
+    "text": "`UNVERIFIED` and then `update verification_status + evidence` — an `UPDATE` to the receipt row. That",
+    "hash": "8648dedb634bab4e",
+    "reason": "correction note describing the old diagram's `update verification_status` step as impossible against an append-only table"
+  },
+  {
+    "file": "docs/15_SEQUENCE_DIAGRAMS.md",
+    "rule": "B-05",
+    "text": "`quoteSwap(marketState(), full N)`. **Neither helper exists** in `@pm-amm/sdk` 0.2.0 — there is only",
+    "hash": "3a4645550487b3e9",
+    "reason": "correction note: quotes the old pseudo-code step and states that neither helper exists in `@pm-amm/sdk` 0.2.0"
+  },
+  {
+    "file": "docs/15_SEQUENCE_DIAGRAMS.md",
+    "rule": "B-05",
+    "text": "names the nonexistent `quoteSwap()`/`marketState()` helpers and states that the exact quote is",
+    "hash": "59c202d604c3d143",
+    "reason": "header summary: records that the diagram previously named the nonexistent helpers and what replaced them"
+  },
+  {
+    "file": "docs/17_DEPENDENCY_POLICY.md",
+    "rule": "B-05",
+    "text": "`@pm-amm/sdk` 0.2.0 shows **no such file and no `quoteSwap`/`marketState` export**",
+    "hash": "3b27e7901b04e1ec",
+    "reason": "evidence line: records a grep / package enumeration that returned zero hits for the phrase"
+  },
+  {
+    "file": "docs/19_IMPLEMENTATION_ROADMAP.md",
+    "rule": "B-05",
+    "text": "10. `listMarkets` (batched), `getMarket`, program-data-hash check. **`quoteSwap` removed from",
+    "hash": "b8bc5e0d9c7c0c4a",
+    "reason": "roadmap step: records that `quoteSwap` was REMOVED from the step because no SDK helper exists and OQ-1 blocks it"
+  },
+  {
+    "file": "docs/22_P2_REVIEW_PACKAGE.md",
+    "rule": "B-02",
+    "text": "The previous design put `verification_status`, `verification_json` and `verified_at` **on the",
+    "hash": "893d99e41a5cc6dc",
+    "reason": "review-package correction: records that the previous design put `verification_status` on the receipt and why that cannot hold"
+  },
+  {
+    "file": "docs/23_SPONSOR_REQUIREMENTS.md",
+    "rule": "B-03",
+    "text": "> every settlement plan must route at least `AMM_MIN_SHARE_BPS` (default 2500 = 25%) …\"",
+    "hash": "833e77261046a721",
+    "reason": "quotes the INVENTED sponsor requirement (a minimum AMM share) inside the passage that refutes it — the verified bounty imposes no share requirement"
+  },
+  {
+    "file": "docs/23_SPONSOR_REQUIREMENTS.md",
+    "rule": "B-03",
+    "text": "(§3), so a floor would be an invented constraint that degrades the trader's fill. `AMM_MIN_SHARE_BPS`",
+    "hash": "dee1f4322d28580c",
+    "reason": "concludes that `AMM_MIN_SHARE_BPS` must not exist: a floor would be an invented constraint that degrades the trader's fill"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-02",
+    "text": "| **X.15** | **R3-01/05/Check C** — `15_SEQUENCE_DIAGRAMS.md` showed the receipt being `UPDATE`d with `verification_status`, called the nonexistent `quoteSwap()`/`marketState()`, and described the RFQ",
+    "hash": "d49ebe839a9f76b6",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-03",
+    "text": "| **X.9**  | **R3-05/R3-06** — `14_API_SPECIFICATION.md` returned an `ammBaseline` object **unconditionally** in the `POST /intents` 201, and its error-code list still contained `AMM_SHARE_BELOW_FLOOR",
+    "hash": "24fef0c8fea02832",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-03",
+    "text": "| **X.14** | **R3-05/Check C** — `12_DOMAIN_MODEL.md` stated \"every intent is priced against pm-AMM\" unconditionally, put `verification` **on** the Receipt object, and carried `AMM_SHARE_BELOW_FLOOR` ",
+    "hash": "6b911b0685638feb",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-03",
+    "text": "| `docs/14_API_SPECIFICATION.md`               | §2 canonical routing codes (`AMM_SHARE_BELOW_FLOOR` removed); §3.4 `baseline: {state, reason}`; §3.8 `legs` replaces share bps; §3.9 fail-closed; §3.11",
+    "hash": "f660f80bb98e39d5",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-04",
+    "text": "| 8.2      | Remove `SHROUDX_ROUTING_REQUIRE_AMM_LEG` entirely                                                                                                  | Deleted from design, `.env.example`, `",
+    "hash": "ce2e2c232d72fb44",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-05",
+    "text": "| **4.11** | _(Found during revision 2)_ No `marketState()`/`quoteSwap()` helper exists in the SDK                                                                                 | Correction section;",
+    "hash": "160dc3d6359a28a8",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-05",
+    "text": "| **X.12** | **R3-05** — `05_INTEGRATION_VERIFICATION_PM_AMM.md` marked `quoteSwap`/`minOutput`/`marketState` as **✅ verified** from a vendored `helpers/pm-amm-helpers.ts`. Those ✅ marks were _evidenc",
+    "hash": "7007476649973aa9",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-05",
+    "text": "| **SA.6**  | _(Found during revision 2)_ `quoteSwap` described as a vendored official helper that does not exist                                                                         | Corrected; d",
+    "hash": "8e24f6e4fd21d90a",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-05",
+    "text": "| `docs/19_IMPLEMENTATION_ROADMAP.md`          | Steps 9–10: vendoring step marked BLOCKED on OQ-1; `quoteSwap` removed from step 10                                                                    ",
+    "hash": "cee0dc8cbab039e5",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-05",
+    "text": "| **X.15** | **R3-01/05/Check C** — `15_SEQUENCE_DIAGRAMS.md` showed the receipt being `UPDATE`d with `verification_status`, called the nonexistent `quoteSwap()`/`marketState()`, and described the RFQ",
+    "hash": "d49ebe839a9f76b6",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-06",
+    "text": "| **X.6**  | **R3-06** — \"the AMM is always available\" appeared in `06`, `ADR-0004`, `ADR-0008` and `11`; eligibility prerequisites were spread over three documents and disagreed                      ",
+    "hash": "af63517d7e36538e",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-07",
+    "text": "| SA.1      | Remove \"pm-AMM is in every settlement\"                                                                                                                                      | Removed; rep",
+    "hash": "4e1fc62bd6927922",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-07",
+    "text": "| **8.13** | _(Found during revision 3)_ C1 was stated unconditionally (\"every intent is priced against the AMM\") while no exact quote primitive exists (R3-05) | C1 is now conditional: **no baseline ⟹",
+    "hash": "a96381582c6201e8",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-07",
+    "text": "| **X.11** | **R3-01/05/06** — `10_FEATURE_ACCEPTANCE_CRITERIA.md` encoded five false claims as acceptance criteria: A3 required a \"quote helper\" that does not exist; D1 defined MM disclosure by exclu",
+    "hash": "fe6b64069f2609a3",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-09",
+    "text": "3. **\"Amounts are never persisted in plaintext\"** → amounts are persisted in plaintext in five",
+    "hash": "d3a83759ca9d66be",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-10",
+    "text": "2. **\"The baseline is independently verifiable on-chain\"** → the receipt records what the platform",
+    "hash": "56874e5b26d1ec34",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-10",
+    "text": "1. **\"Provably optimal\"** → optimal within an enumerated candidate set, or exact only when a",
+    "hash": "7f241c65e2ce83e1",
+    "reason": "§9 limit: lists the withdrawn claims so a reader can see what was retracted, each prefixed by the corrected statement"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-10",
+    "text": "| 8.7      | Prove optimizer correctness under integer arithmetic, fees, rounding; no \"provably optimal\" without proof or exhaustive verification               | Claim withdrawn; Lemma 1–3; concavity ",
+    "hash": "c0bdcfc50711bcaf",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-10",
+    "text": "| 8.10     | Do not claim the baseline is independently verifiable on-chain unless evidence is bound to the receipt                                             | Claim withdrawn; `amm_baseline_evidenc",
+    "hash": "c8691a4148a4b77f",
+    "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
+  },
+  {
+    "file": "docs/25_OPEN_QUESTIONS.md",
+    "rule": "B-01",
+    "text": "| 3   | **OQ-9** corrected the salt's location from `intent_secrets.commitment_salt` to `intent_commitments.commitment_salt`, and added the permanent-retention residual (R3-02)                        ",
+    "hash": "515f065dad6fe264",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/25_OPEN_QUESTIONS.md",
+    "rule": "B-05",
+    "text": "**Blocked while open:** `PredictPort.quoteSwap` implementation; `routing/amm-concavity.test.ts`;",
+    "hash": "bc90aee010f98588",
+    "reason": "lists `PredictPort.quoteSwap` implementation as BLOCKED work under OQ-1, not as a shipped capability"
+  },
+  {
+    "file": "docs/25_OPEN_QUESTIONS.md",
+    "rule": "B-10",
+    "text": "## OQ-7 — Can the AMM baseline become independently verifiable on-chain?",
+    "hash": "6f92b696f9fe32c3",
+    "reason": "open-question title: phrased as a question about whether the claim can ever be made, so the claim is not being asserted"
+  },
+  {
+    "file": "docs/25_OPEN_QUESTIONS.md",
+    "rule": "B-10",
+    "text": "| OQ-7     | Can the AMM baseline become independently verifiable on-chain?                                               | The \"we beat the AMM\" claim                                                 ",
+    "hash": "ffe969bd28dbe997",
+    "reason": "open-question title: phrased as a question about whether the claim can ever be made, so the claim is not being asserted"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-03",
+    "text": "| W-002 | \"Routing requires ≥25% of every intent's notional through the AMM (`AMM_MIN_SHARE_BPS`).\"              | No such sponsor requirement exists (verified from the primary source). A floor delibe",
+    "hash": "2c8db16bdfc475c1",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-03",
+    "text": "| D-010 | No minimum AMM share of any kind; `AMM_MIN_SHARE_BPS` must never exist                                                                                 | REJECTED (the floor itself) | No spon",
+    "hash": "94d19bb65ebe56a4",
+    "reason": "decision row (D-nnn): records the decision that deletes or bans the named knob/floor"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-04",
+    "text": "| D-011 | `SHROUDX_ROUTING_REQUIRE_AMM_LEG` **deleted**, not defaulted off                                                                                       | ADOPTED (pending review)    | It is a",
+    "hash": "bbc4a5763fc07af4",
+    "reason": "decision row (D-nnn): records the decision that deletes or bans the named knob/floor"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-05",
+    "text": "| W-009 | \"Quoting uses vendored official `marketState()`/`quoteSwap()` helpers.\"                                | **No such file exists in `@pm-amm/sdk` 0.2.0.** Verified by enumerating the package; ",
+    "hash": "a1b6893c0b555578",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-06",
+    "text": "| W-018 | \"The AMM is always executable as counterparty of last resort.\"                                         | False in principle, not just today: a resolved market, an aged-out snapshot, a missin",
+    "hash": "1138688f37fbbd0e",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-06",
+    "text": "| W-016 | \"The AMM-only plan is always available, so the product works with zero market makers.\"                 | Eight prerequisites govern AMM eligibility and **E7 (an exact quote primitive) fails ",
+    "hash": "8299477f229ffda6",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-07",
+    "text": "| W-017 | \"Every intent is priced against the AMM.\"                                                              | It is priced against the AMM **when a baseline exists**, and no baseline can be compu",
+    "hash": "1e8302e1601722c7",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-07",
+    "text": "| W-010 | \"pm-AMM is in every settlement.\"                                                                       | An MM-only plan contains no `pm_amm::swap`.                                          ",
+    "hash": "4425dc719ba869d8",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-09",
+    "text": "| W-005 | \"Amounts are never persisted in plaintext.\"                                                            | Five tables persist derived amounts from RFQ open onward.                            ",
+    "hash": "4e6d748abf0a62b6",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-10",
+    "text": "| W-004 | \"The AMM baseline is independently verifiable on-chain from the receipt.\"                              | A third party cannot recompute the baseline without reserves, `l_eff`, slot and progr",
+    "hash": "83667d3e39b235da",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/26_DECISION_LOG.md",
+    "rule": "B-10",
+    "text": "| W-003 | \"The router is provably optimal.\"                                                                      | Bisection on the derivative finds a global maximum only if the function is unimodal —",
+    "hash": "e5d50b6cd7b42941",
+    "reason": "withdrawal register row (W-nnn): quotes the retracted claim verbatim so the retraction is unambiguous, then states what is true instead"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-02",
+    "text": "| **Found**            | Revision 1 put `verification_status`/`verification_json`/`verified_at` **on** the receipt row _and_ declared `receipts` append-only. Both cannot be true. Also: `amm_in_raw`/`a",
+    "hash": "1257c08f8a54da29",
+    "reason": "check-area finding row (Check C): describes the defect found — revision 1 stored verification state ON an append-only receipt, which cannot both be true"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-02",
+    "text": "| X.15 | `15_SEQUENCE_DIAGRAMS.md`               | Receipt `UPDATE`d with `verification_status`; called the nonexistent helpers; RFQ broadcast described by exclusion                                   ",
+    "hash": "56182de6347eb200",
+    "reason": "cross-reference table row X.15: names the defect found in `15_SEQUENCE_DIAGRAMS.md` (receipt UPDATEd with verification_status)"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-03",
+    "text": "| X.9  | `14_API_SPECIFICATION.md`               | `ammBaseline` returned **unconditionally** in the 201; error list still had `AMM_SHARE_BELOW_FLOOR`, `INSUFFICIENT_LIQUIDITY`, `MARKET_UNAVAILABLE`  ",
+    "hash": "9e5b22c6d559c716",
+    "reason": "cross-reference table row X.9: names the defect found in `14_API_SPECIFICATION.md` (unconditional baseline, removed error code)"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-03",
+    "text": "| X.14 | `12_DOMAIN_MODEL.md`                    | \"every intent is priced against pm-AMM\" unconditional; `verification` **on** the Receipt object; `AMM_SHARE_BELOW_FLOOR` in the domain-error union   ",
+    "hash": "ef983d6098cd31ac",
+    "reason": "cross-reference table row X.14: names the defect found in `12_DOMAIN_MODEL.md` (unconditional pricing claim, receipt verification state, floor code)"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-03",
+    "text": "| **Found**            | (1) `14_API_SPECIFICATION.md` §4's quote submission carried only `inAmountRaw`/`outAmountRaw` — it could not express the signed **fill contract** `ADR-0008` §6 requires, so a ",
+    "hash": "f3fd22076aa55320",
+    "reason": "check-area finding row (Check A): describes the defect found — the quote submission could not express the signed fill contract, so a partial fill could be prorated with no signed size authorization"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-05",
+    "text": "| **Finding**                            | Two linked defects. (a) C1 was stated unconditionally: \"every intent is priced against the AMM\". (b) The documents cited `quoteSwap()` / `marketState()` / `m",
+    "hash": "180e5e3d6b44d10c",
+    "reason": "finding row for R3-05: quotes the withdrawn evidence claim (helpers that do not exist) as the defect being reported, not as fact"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-05",
+    "text": "| **Evidence today**                     | **`T1` only — package enumeration.** `grep -r \"quoteSwap\" dist/` → **0 hits**; `grep -r \"marketState\" dist/` → **0 hits**; `estimateSwapOutput` present in `m",
+    "hash": "4523a4376aecdc88",
+    "reason": "evidence row for R3-05: records the package-enumeration result (grep → 0 hits), i.e. the absence of the helper, and states no golden test can exist"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-05",
+    "text": "| X.12 | `05_INTEGRATION_VERIFICATION_PM_AMM.md` | `quoteSwap`/`minOutput`/`marketState` marked **✅ verified** from a vendored file                                                                     ",
+    "hash": "b33440241796678b",
+    "reason": "cross-reference table row X.12: names the defect found in `05_INTEGRATION_VERIFICATION_PM_AMM.md` (nonexistent helpers marked ✅ verified)"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-06",
+    "text": "- **Not** that the AMM is always available. Availability is conditional on E1–E8, and **E7 fails",
+    "hash": "a1d0b6e1e35612ba",
+    "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-07",
+    "text": "| **Finding**                            | Two linked defects. (a) C1 was stated unconditionally: \"every intent is priced against the AMM\". (b) The documents cited `quoteSwap()` / `marketState()` / `m",
+    "hash": "180e5e3d6b44d10c",
+    "reason": "finding row for R3-05: quotes the withdrawn evidence claim (helpers that do not exist) as the defect being reported, not as fact"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-07",
+    "text": "- **Not** that the AMM is in every trade. An MM-only plan contains no `pm_amm::swap`, and with no",
+    "hash": "817937ea927c425a",
+    "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-08",
+    "text": "- **Not** that the system is anonymous, untraceable, fully confidential, or trustless. Settlement is",
+    "hash": "415776d6aa150262",
+    "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-09",
+    "text": "- **Not** that amounts are never persisted in plaintext. They are, in five places, from RFQ open",
+    "hash": "ba502cc0b6cdae8a",
+    "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-10",
+    "text": "- **Not** that the router is provably optimal. Optimality holds only over an enumerated candidate set,",
+    "hash": "66f03bf4585575c3",
+    "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/27_REVISION_3_REPORT.md",
+    "rule": "B-10",
+    "text": "- **Not** that the AMM baseline is independently verifiable on-chain. It is not, until",
+    "hash": "7a14381efa9dc454",
+    "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/adr/ADR-0004-settlement-composition.md",
+    "rule": "B-05",
+    "text": "- [ ] §11 correction (no `marketState`/`quoteSwap` helper) and **OQ-1** as a blocking decision",
+    "hash": "30b91c82279f30fe",
+    "reason": "review checklist item requiring the §11 correction (there is no such helper) to be reviewed before approval"
+  },
+  {
+    "file": "docs/adr/ADR-0004-settlement-composition.md",
+    "rule": "B-05",
+    "text": "## 11. Correction: there is no `marketState()` / `quoteSwap()` helper to vendor",
+    "hash": "560fbf4935899cd7",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0004-settlement-composition.md",
+    "rule": "B-05",
+    "text": "`marketState()`/`quoteSwap()` helpers\". **No such helper exists in `@pm-amm/sdk` 0.2.0.** This",
+    "hash": "591ca5eb638b5de0",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/adr/ADR-0004-settlement-composition.md",
+    "rule": "B-05",
+    "text": "optimiser, which is specified in terms of an exact `quoteSwap(N)` primitive that does not exist.",
+    "hash": "8af0cebcfaafd9a2",
+    "reason": "correction note: states the optimiser is specified in terms of an exact `quoteSwap(N)` primitive that does not exist"
+  },
+  {
+    "file": "docs/adr/ADR-0004-settlement-composition.md",
+    "rule": "B-05",
+    "text": "Grep for `marketState`, `quoteSwap`, `l_effective`, `lastAccrualTs` across the SDK source:",
+    "hash": "cdd5973942aef54c",
+    "reason": "evidence line: records a grep / package enumeration that returned zero hits for the phrase"
+  },
+  {
+    "file": "docs/adr/ADR-0005-privacy-construction.md",
+    "rule": "B-08",
+    "text": "the user-facing copy. The product must never claim to be trustless or anonymous.",
+    "hash": "b042bced8c1155a9",
+    "reason": "design rule: the product must never claim to be trustless or anonymous"
+  },
+  {
+    "file": "docs/adr/ADR-0006-partial-plaintext.md",
+    "rule": "B-09",
+    "text": "| \"Amounts are never persisted in plaintext.\"                                                                                                          | `executions.plan_json` contains `in_amount_raw`",
+    "hash": "6a571f709cd2b55e",
+    "reason": "forbidden-claims table row: quotes the claim that must never be made, and states what is actually persisted instead"
+  },
+  {
+    "file": "docs/adr/ADR-0006-partial-plaintext.md",
+    "rule": "B-09",
+    "text": "broad claim (\"amounts are never persisted in plaintext\"). The broad claim is **false** against the",
+    "hash": "d3f52a0bf7d35a99",
+    "reason": "states that the broad claim is FALSE against the per-field inventory and replaces it with the narrow, testable claim"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-03",
+    "text": "**There is no `AMM_MIN_SHARE_BPS` anywhere in this design, and there must never be one.**",
+    "hash": "df946d1e340a8473",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-04",
+    "text": "### 7.1 Why `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is deleted, not defaulted off",
+    "hash": "3b7bb3e88de9f6c3",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-04",
+    "text": "6. **§7** — that `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is **deleted**, not defaulted off.",
+    "hash": "4e78f0f1d0fbb042",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-04",
+    "text": "| 1   | `SHROUDX_ROUTING_REQUIRE_AMM_LEG` removed entirely — not defaulted off, **removed**                                        | §7     |",
+    "hash": "f8b27b916a4392d8",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-05",
+    "text": "Revision 1 claimed the router \"finds the optimum\" by evaluating `quoteSwap` at candidate residuals",
+    "hash": "beccb2a66ccda291",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-07",
+    "text": "Revision 2 stated C1 as \"every intent is priced against the AMM\" and C3 as \"the AMM is **always**",
+    "hash": "186a7aa3481deb64",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-07",
+    "text": "| **C1** | **Every intent is priced against the AMM — when an AMM baseline exists.** No route may be produced without a fresh AMM baseline for the full input size; when no baseline exists, **no route ",
+    "hash": "5ecb9ed78f114da7",
+    "reason": "canonical C1 as corrected in revision 3: the phrase appears inside the *conditional* form ('— when an AMM baseline exists'), which is the corrected claim, not the retracted unconditional one"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-07",
+    "text": "| **R3-05** | C1 was stated unconditionally (\"every intent is priced against the AMM\") while no exact quote primitive exists. C1 is now conditional: **no baseline ⟹ no route**, fail closed with a type",
+    "hash": "be0f189b8fef9a6b",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-07",
+    "text": "genuinely demands an AMM leg in every settlement, it needs its own ADR citing that requirement and",
+    "hash": "c97cf0a0ed743fee",
+    "reason": "hypothetical: states that IF a future requirement genuinely demanded an AMM leg in every settlement it would need its own ADR — i.e. no such requirement exists today"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-10",
+    "text": "| 3   | \"Provably optimal\" withdrawn; replaced by a conditional proof + bounded exhaustive verification                            | §5     |",
+    "hash": "2415fc75b062f309",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-10",
+    "text": "### 9.2 The baseline is **not** currently \"independently verifiable on-chain\"",
+    "hash": "6fb8724711662e59",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-10",
+    "text": "| 6   | The claim that the baseline is \"independently verifiable on-chain\" is withdrawn until the evidence is bound to the receipt | §9.2   |",
+    "hash": "753515a0aaeae8d8",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-10",
+    "text": "**No unqualified \"provably optimal\" claim appears in the product, the API, or the UI.**",
+    "hash": "9a47a6c9c9b64517",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "docs/adr/ADR-0008-execution-routing.md",
+    "rule": "B-10",
+    "text": "5. **§5.2** — the withdrawal of \"provably optimal\", replaced by a conditional proof + concavity",
+    "hash": "ba3535b70d3d6fcc",
+    "reason": "correction note: describes the defect revision 3 corrected and names the old wording as the thing corrected"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-04",
+    "text": "The last two are the regression guards for the deleted routing floor. `requireAmmLeg` was",
+    "hash": "19f07887246a99ef",
+    "reason": "states that `requireAmmLeg` was deleted and that the two surrounding test names are the regression guards for its absence"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-04",
+    "text": "- `does not accept SHROUDX_ROUTING_REQUIRE_AMM_LEG at all`",
+    "hash": "4da398fa926e54a9",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-07",
+    "text": "- No claim that the AMM is in every settlement transaction. With no share floor, an MM can take",
+    "hash": "8788217b6e92cd6c",
+    "reason": "forbidden-claims list entry: a negative assertion ('No claim that …') stating the product must never make the claim"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-08",
+    "text": "- No claim of full anonymity, full confidentiality, or trustlessness. See `ADR-0006` §2.1.",
+    "hash": "8149e8118459d484",
+    "reason": "forbidden-claims list entry: a negative assertion ('No claim that …') stating the product must never make the claim"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-09",
+    "text": "- **No claim that amounts are never persisted in plaintext.** They are persisted from RFQ open",
+    "hash": "4171c01fc790fda3",
+    "reason": "forbidden-claims list entry: a negative assertion ('No claim that …') stating the product must never make the claim"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-10",
+    "text": "- **No claim that the AMM baseline is independently verifiable on-chain.** A third party cannot",
+    "hash": "0e518d636e6b79f3",
+    "reason": "forbidden-claims list entry: a negative assertion ('No claim that …') stating the product must never make the claim"
+  },
+  {
+    "file": "IMPLEMENTATION_STATUS.md",
+    "rule": "B-10",
+    "text": "- No claim that the router is \"provably optimal\". The claim was withdrawn (`ADR-0008` §5.2); it is",
+    "hash": "8247316e58a20ea3",
+    "reason": "forbidden-claims list entry: a negative assertion ('No claim that …') stating the product must never make the claim"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-03",
+    "text": "| **No share-floor configuration**  | `AMM_MIN_SHARE_BPS` and `SHROUDX_ROUTING_REQUIRE_AMM_LEG` **do not exist** in the schema, type or `.env.example`                                                 |",
+    "hash": "5824b18cf4a2f418",
+    "reason": "control-inventory row asserting the ABSENCE of any share-floor configuration"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-04",
+    "text": "| **No share-floor configuration**  | `AMM_MIN_SHARE_BPS` and `SHROUDX_ROUTING_REQUIRE_AMM_LEG` **do not exist** in the schema, type or `.env.example`                                                 |",
+    "hash": "5824b18cf4a2f418",
+    "reason": "control-inventory row asserting the ABSENCE of any share-floor configuration"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-05",
+    "text": "| F-05     | High       | Quoting stored reserves over-promises by **15–80%** → `SlippageExceeded 6007`                                                      | **No exact quote primitive exists** (OQ-1",
+    "hash": "c88c2239a9207390",
+    "reason": "findings table row F-05: its mitigation states that no exact quote primitive exists and that the previously cited helpers do not exist (finding re-opened)"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-05",
+    "text": "F-05's mitigation named a `marketState()`/`quoteSwap()` helper **that does not exist** in",
+    "hash": "c9bda39bfd1f86a3",
+    "reason": "findings table row F-05: its mitigation states that no exact quote primitive exists and that the previously cited helpers do not exist (finding re-opened)"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-06",
+    "text": "- ❌ **\"The AMM is always available\" / \"the AMM is the guaranteed fallback\"** — **false, withdrawn",
+    "hash": "2a2bfcfea645c7c6",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-07",
+    "text": "- ❌ \"The AMM is in every trade\" — **false** under ADR-0008. An MM may take 100% if it beats the AMM.",
+    "hash": "20ccfd391dbc5b13",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-08",
+    "text": "- ❌ \"Trustless\" — **false**. The operator, the RPC provider, and the market creator's resolution",
+    "hash": "4326db7571f6ccb9",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-08",
+    "text": "- ❌ \"Anonymous\" / \"untraceable\" — **false**. Settlement is public on Solana.",
+    "hash": "bd85cb5ff0e28024",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-08",
+    "text": "- ❌ \"Fully confidential\" — **false**. The backend decrypts; the DB stores direction and market.",
+    "hash": "f4bede7843d08633",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-09",
+    "text": "- ❌ **\"Amounts are never persisted in plaintext\"** — **false, and withdrawn.** Derived amounts are",
+    "hash": "4d4a6204fd1e3afc",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-10",
+    "text": "- ❌ **\"The AMM baseline is independently verifiable on-chain\"** — **withdrawn**. A receipt records",
+    "hash": "93485406d40e0555",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "SECURITY_STATUS.md",
+    "rule": "B-10",
+    "text": "- ❌ **\"Provably optimal routing\"** — **withdrawn**. Optimal over an enumerated candidate set,",
+    "hash": "c2bfb8aee641eebd",
+    "reason": "forbidden-claims list entry: marks the claim ❌ false/withdrawn and states what is true instead"
+  },
+  {
+    "file": "TESTING_STATUS.md",
+    "rule": "B-04",
+    "text": "8. `does not accept SHROUDX_ROUTING_REQUIRE_AMM_LEG at all`",
+    "hash": "39bc516d59c3bff9",
+    "reason": "negation: the sentence denies the claim rather than asserting it"
+  }
+]

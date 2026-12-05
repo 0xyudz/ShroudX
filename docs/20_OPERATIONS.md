@@ -73,6 +73,29 @@ row is already durable, so it is recoverable) → close DB pool → exit. Hard k
 | Master key   | Out-of-band secret store; **loss is unrecoverable by design** (intents lost, receipts unaffected) |
 | Restore test | Quarterly restore into a scratch DB and run the integration suite against it                      |
 
+### 7.1 Retention, backups and the commitment salt (revision 3, R3-02)
+
+A retention job that deletes rows from the primary database does **not** delete them from
+backups, replicas, or WAL archives. That gap is now stated rather than assumed away:
+
+| Concern                                         | Status                                                                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Retention job deletes from primary              | Designed; executable SQL in `13_DATABASE_DESIGN.md` §2.14.1, proven by `verify:schema`                                                           |
+| Retention reaches PITR / WAL / replicas         | **Not solved.** A purged `intent_secrets` row survives in a backup taken before the purge until that backup expires                              |
+| Disclosed retention horizon vs backup horizon   | The longer of the two is the real horizon; the product must not quote the shorter one                                                            |
+| `intent_commitments` (the salt) in backups      | **Intended to persist.** It is permanent by design, so backup copies are consistent with policy — unlike the salt's old home in `intent_secrets` |
+| Restoring a backup re-creates purged ciphertext | **Yes.** A restore is a re-disclosure event and must be treated as one in the incident runbook                                                   |
+
+**The salt and restore.** Because `intent_commitments` is append-only and never deleted
+(`13_DATABASE_DESIGN.md` §2.5.4), restoring a backup cannot _lose_ a salt. That is the point of
+moving it out of `intent_secrets`: under revision 2's design, a restore taken after the retention
+job ran would have contained ciphertext but no salt, and historical receipts would have been
+unverifiable with no way to notice until someone tried.
+
+**The salt and operator duty.** Any restore that brings back purged `intent_secrets` rows is a
+**SEV-2** event, not routine maintenance: the retention promise was temporarily undone. Runbook 4
+(§9) must say so explicitly.
+
 ## 8. Incident response
 
 | Severity | Example                                        | Response                                                                                                             |

@@ -1,4 +1,4 @@
-# DATABASE_DESIGN.md — Phase 2 (REVISED 2)
+# DATABASE_DESIGN.md — Phase 2 (REVISED 3)
 
 Status: **REVISED — NOT APPROVED. P2 migration is blocked pending review.**
 Target: PostgreSQL (production) · PGlite embedded Postgres (local dev/CI, TD-1)
@@ -9,19 +9,30 @@ below is executed in document order against a real Postgres engine (PGlite). Res
 §9. This proves the DDL is valid SQL and that the stated constraints behave as documented. It does
 **not** prove the design is right.
 
-**Corrections in this revision (each responds to a review finding):**
+**Corrections in revision 2 (each responds to an architecture-review finding):**
 
-| #   | Finding                                                                                | Where      |
-| --- | -------------------------------------------------------------------------------------- | ---------- |
-| 1   | `UNIQUE(quote_id)` cannot prevent multiple AMM-only executions when `quote_id` is NULL | §2.9       |
-| 2   | Quotes were mutable-in-place; no version history, no `SUPERSEDED`                      | §2.7       |
-| 3   | `UNIQUE(intent_id)` on `routing_decisions` forbade legitimate re-routing               | §2.8       |
-| 4   | `CHECK(state IN (...))` does **not** prevent illegal transitions                       | §2.12      |
-| 5   | Append-only `receipts` carried mutable verification fields                             | §2.10      |
-| 6   | Retention was not executable against `trading_intents`                                 | §2.4, §2.5 |
-| 7   | `plan_json` / `unsigned_tx_b64` / `candidates_json` were described as non-sensitive    | §2.9, §2.8 |
-| 8   | No positive-amount, version, or expiry constraints                                     | throughout |
-| 9   | `capacity_raw` had no defined meaning or scope                                         | §2.6       |
+| #   | Finding                                                                                | Where       |
+| --- | -------------------------------------------------------------------------------------- | ----------- |
+| 1   | `UNIQUE(quote_id)` cannot prevent multiple AMM-only executions when `quote_id` is NULL | §2.10       |
+| 2   | Quotes were mutable-in-place; no version history, no `SUPERSEDED`                      | §2.8        |
+| 3   | `UNIQUE(intent_id)` on `routing_decisions` forbade legitimate re-routing               | §2.9        |
+| 4   | `CHECK(state IN (...))` does **not** prevent illegal transitions                       | §2.12       |
+| 5   | Append-only `receipts` carried mutable verification fields                             | §2.11       |
+| 6   | Retention was not executable against `trading_intents`                                 | §2.4, §2.5  |
+| 7   | `plan_json` / `unsigned_tx_b64` / `candidates_json` were described as non-sensitive    | §2.10, §2.9 |
+| 8   | No positive-amount, version, or expiry constraints                                     | throughout  |
+| 9   | `capacity_raw` had no defined meaning or scope                                         | §2.6        |
+
+**Corrections in revision 3 (R3 findings from the cross-document review):**
+
+| #         | Finding                                                                                                                                                             | Where        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| **R3-02** | `intent_secrets` held both the deletable ciphertext and the permanently-retained `commitment_salt`; the retention `DELETE` destroyed the salt                       | §2.5, §2.14  |
+| **R3-03** | `CHECK (unsigned_tx_b64 IS NOT NULL OR tx_purged_at IS NOT NULL)` rejected a legitimate initial `BUILDING` row; "tx not built" and "tx purged" were unrepresentable | §2.10, §2.14 |
+| **R3-04** | `intents.owner_wallet` was `NOT NULL` with no purge path, contradicting the documented retention rule                                                               | §2.4, §2.14  |
+| **R3-05** | The schema forced a baseline (`NOT NULL`) with no way to represent "baseline unavailable" while OQ-1 is open                                                        | §2.7, §2.7.1 |
+| **B**     | Retention claims for quote terms, candidates, `plan_json` and receipt history had no executable job                                                                 | §2.14, §5    |
+| **C**     | "Append-only" for `receipts`/`receipt_verifications` was a grant convention, not an enforced property                                                               | §2.14        |
 
 ---
 
@@ -30,7 +41,9 @@ below is executed in document order against a real Postgres engine (PGlite). Res
 1. **Money is `bigint`, base units (6 dp).** Never `float`. Never `numeric` in the hot path.
 2. **Every state change writes an event row** in `domain_events`.
 3. **Append-only tables**: `domain_events`, `audit_events`, `receipts`, `receipt_verifications`,
-   `routing_decisions`, `routing_decision_legs`. No `UPDATE`/`DELETE` grants.
+   `routing_decisions`, `routing_decision_legs`. No `UPDATE`/`DELETE` grants. **For `receipts` and
+   `receipt_verifications` the property is enforced by a trigger, not by a grant** (§2.14.2) — a
+   grant is a convention that a migration or a `SECURITY DEFINER` function can silently bypass.
 4. **No secret material**: MM API keys stored as SHA-256 hashes; the platform master key lives only
    in the environment.
 5. **Only `intent_secrets` is encrypted.** Every other table is plaintext at rest and is classified
@@ -39,7 +52,15 @@ below is executed in document order against a real Postgres engine (PGlite). Res
 7. **A constraint that cannot be expressed in SQL is not claimed as a constraint.** Transition
    legality is a trigger (§2.12), not a `CHECK`. Time-based expiry is a query predicate, not a
    constraint (§3.4).
-8. **Idempotency is a database property**, not an application convention (§2.9).
+8. **Idempotency is a database property**, not an application convention (§2.10).
+9. **Retention is a schema property, not a policy document.** A column that a retention rule
+   purges must be nullable **and** paired with an explicit `*_purged_at` marker **and** covered by
+   an invariant that forbids the intermediate (purged-but-marked-absent, or unmarked-but-null)
+   states. §2.14 lists every purge target and the job that performs it; §5 mirrors it.
+10. **Independently-deletable data lives in its own table.** A retention rule that deletes one
+    column but retains another must not be expressed as `DELETE` on a row containing both. This is
+    the defect R3-02 found in `intent_secrets` (ciphertext deletable, `commitment_salt` permanent)
+    and the reason the salt now lives in `intent_commitments` (§2.5).
 
 ---
 
@@ -144,13 +165,18 @@ CREATE TABLE intents (
   id               uuid PRIMARY KEY,
   commitment       text NOT NULL UNIQUE,       -- SHA-256 hex, SALTED (ADR-0006 §7.2)
   owner_user_id    uuid NOT NULL REFERENCES users(id),
-  owner_wallet     text NOT NULL,
+  -- R3-04: nullable so the documented purge is executable. The retention rule is
+  -- NOT "delete the row" — the row is the FK target for rfq/executions/receipts.
+  -- Purge sets owner_wallet = NULL and stamps wallet_purged_at in one statement.
+  owner_wallet     text CHECK (owner_wallet IS NULL
+                               OR char_length(owner_wallet) BETWEEN 32 AND 44),
   market_id        text NOT NULL REFERENCES markets(market_id),
   -- Mirrors, nullable so that retention can purge them (ADR-0006 §5.2):
   outcome          text CHECK (outcome IN ('yes','no')),
   side             text CHECK (side IN ('buy','sell')),
   expires_at       timestamptz,
   mirrors_purged_at timestamptz,
+  wallet_purged_at timestamptz,
   state            text NOT NULL CHECK (state IN
                      ('DRAFT','SUBMITTED','RFQ_OPEN','QUOTE_SELECTED',
                       'EXECUTING','SETTLED','CANCELLED','EXPIRED','FAILED','REJECTED')),
@@ -161,12 +187,18 @@ CREATE TABLE intents (
   -- only while they have not been explicitly purged.
   CHECK (mirrors_purged_at IS NOT NULL
          OR (outcome IS NOT NULL AND side IS NOT NULL AND expires_at IS NOT NULL)),
+  -- R3-04: same shape for the wallet. Present unless explicitly purged. The
+  -- pairing is what makes "purged" distinguishable from "never written" — without
+  -- it an auditor cannot tell a legitimate purge from silent data loss.
+  CHECK (wallet_purged_at IS NOT NULL OR owner_wallet IS NOT NULL),
+  CHECK (wallet_purged_at IS NULL OR owner_wallet IS NULL),
   CHECK ((state IN ('SETTLED','CANCELLED','EXPIRED','FAILED','REJECTED'))
          = (terminal_at IS NOT NULL))
 );
 CREATE INDEX ON intents (owner_user_id, created_at DESC);
 CREATE INDEX ON intents (state, expires_at);
 CREATE INDEX ON intents (terminal_at) WHERE terminal_at IS NOT NULL;
+CREATE INDEX ON intents (wallet_purged_at) WHERE wallet_purged_at IS NOT NULL;
 ```
 
 **Why the mirrors are nullable.** Revision 1 required them `NOT NULL`, which made the stated
@@ -176,7 +208,72 @@ the row is the FK target for RFQ, routing and execution history. The paired
 making the purge a single `UPDATE`. The cost is disclosed: after purge the row no longer describes
 its own direction.
 
-### 2.5 Intent secrets (the only encrypted table)
+#### 2.4.1 `owner_wallet` — the R3-04 correction
+
+ADR-0006 §3.2 said `intents.owner_wallet` was "purged with the intent mirror", but the column was
+`NOT NULL` and no statement purged it. **A retention claim with no statement behind it is not a
+retention policy.** Two options existed:
+
+| Option                                          | Consequence                                                                                                                                                         | Verdict    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Retain it permanently and correct the documents | The wallet address is a pseudonymous identifier already public on-chain at settlement; keeping it costs no confidentiality that settlement does not already destroy | Not chosen |
+| Make it nullable + `wallet_purged_at`, purge it | Removes a pre-settlement linkage between the account and the intent for the 90-day-post-terminal window                                                             | **Chosen** |
+
+**Decision: purge it.** Rationale: before settlement the wallet address is the strongest linkage
+between an off-chain account and a trading intent, and it is the one field in `intents` that
+identifies a person rather than a trade. After the retention window the intent is terminal and the
+address is already on-chain for settled intents, so retaining it in the live database buys nothing
+that the chain does not already expose.
+
+**What purge does and does not destroy:**
+
+- `intents.id`, `commitment`, `state`, `created_at`, `terminal_at` are retained → receipts, the
+  on-chain memo and the execution history stay referentially intact. **Historical receipt
+  verification is unaffected**: a receipt is verified against the chain and the commitment, never
+  against `owner_wallet`.
+- `intents.owner_user_id` is **retained**. Purging the wallet does not anonymise the row — the
+  user linkage remains. That is disclosed rather than presented as anonymisation. (Deleting
+  `owner_user_id` is impossible without breaking `ON DELETE RESTRICT` semantics for receipts and is
+  not attempted.)
+- The wallet address also remains in `wallet_links` for the life of the account (ADR-0006 §3.1),
+  and in `auth_nonces` for ≤ 5 minutes. **Purging `intents.owner_wallet` therefore does not remove
+  the address from the database** — it removes the intent→wallet join. ADR-0006 §3.2 says exactly
+  this and no document may claim otherwise.
+
+**The purge statement** (part of the same retention job as the mirror purge; §2.14):
+
+```sql
+UPDATE intents
+   SET owner_wallet = NULL, wallet_purged_at = now(), updated_at = now()
+ WHERE wallet_purged_at IS NULL
+   AND terminal_at IS NOT NULL
+   AND terminal_at < now() - interval '90 days';
+```
+
+The two `CHECK`s make the intermediate states unrepresentable: a null wallet without a purge marker
+fails `wallet_purged_at IS NOT NULL OR owner_wallet IS NOT NULL`, and a set wallet with a purge
+marker fails `wallet_purged_at IS NULL OR owner_wallet IS NULL`. **The purge cannot be performed
+half-way and cannot be faked by nulling the column alone.**
+
+### 2.5 Intent secrets (the only encrypted table) and the permanent commitment record
+
+#### 2.5.1 The R3-02 defect
+
+Revision 2 put two fields with **opposite retention rules** in one row:
+
+| Field             | Documented retention                            |
+| ----------------- | ----------------------------------------------- |
+| `ciphertext`      | delete 90 days after terminal state             |
+| `commitment_salt` | **permanent** (it is needed to verify receipts) |
+
+The retention job was `DELETE FROM intent_secrets WHERE ...` — which destroys both. **The salt
+would have been deleted by the same statement that was supposed to preserve it.** Excluding the row
+from deletion was not an option: it would have retained the ciphertext forever, silently inverting
+the primary retention rule.
+
+The fix is structural, not procedural: **the salt moves to its own table with its own lifecycle.**
+
+#### 2.5.2 The ciphertext table (deletable)
 
 ```sql
 CREATE TABLE intent_secrets (
@@ -184,19 +281,14 @@ CREATE TABLE intent_secrets (
   ciphertext      bytea NOT NULL,
   nonce           bytea NOT NULL CHECK (octet_length(nonce) = 24),
   key_version     smallint NOT NULL CHECK (key_version >= 1),
-  commitment_salt bytea NOT NULL CHECK (octet_length(commitment_salt) = 32),
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 ```
 
-Holds `amount_raw`, `min_out_raw`, `slippage_bps` and the MM allow-list inside the AEAD envelope,
-plus the commitment salt.
-
-**The salt is not inside the ciphertext.** It must be readable after the ciphertext is purged, to
-verify historical receipts. It is an anti-enumeration value, not a key. See `ADR-0006` §7.2 — the
-previous unsalted commitment was an offline oracle over the exact values the ciphertext protects.
-
-Retention is now one statement:
+Holds `amount_raw`, `min_out_raw`, `slippage_bps` and the MM allow-list inside the AEAD envelope —
+and **nothing that must outlive it**. The salt is deliberately absent. `commitment_salt` appearing
+in this table again would recreate R3-02, so the retention job for this table is a plain `DELETE`
+with no column-level carve-out:
 
 ```sql
 DELETE FROM intent_secrets
@@ -204,6 +296,68 @@ DELETE FROM intent_secrets
                       WHERE terminal_at IS NOT NULL
                         AND terminal_at < now() - interval '90 days');
 ```
+
+#### 2.5.3 The commitment-salt table (permanent)
+
+```sql
+CREATE TABLE intent_commitments (
+  intent_id       uuid PRIMARY KEY REFERENCES intents(id) ON DELETE RESTRICT,
+  commitment_salt bytea NOT NULL CHECK (octet_length(commitment_salt) = 32),
+  salt_created_at timestamptz NOT NULL DEFAULT now(),
+  -- The commitment value is duplicated here so that verification never needs the
+  -- intents row to still carry the mirrors, and so a mismatch between the two
+  -- copies is detectable rather than silent.
+  commitment      text NOT NULL,
+  CHECK (char_length(commitment) = 64)
+);
+```
+
+Design properties, each of which answers a specific requirement:
+
+| Property                                              | How it is achieved                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Durable, independent of the ciphertext**            | Separate table. `intent_secrets` has no FK to it and it has no FK to `intent_secrets`. Deleting either leaves the other intact.                                                                                                                                                                                                                                                                                                                                 |
+| **Cannot be removed by the standard retention job**   | Three independent mechanisms: the job contains **no statement** targeting it (§2.14.1), the retention role has **no grant** on it, and an append-only trigger refuses `DELETE` (§2.14.2). Negative control N-11 injects a `DELETE` and the run fails.                                                                                                                                                                                                           |
+| **Never published on-chain**                          | The salt is **not** part of the commitment preimage _as published_: the memo carries only the 32-byte commitment digest. `ADR-0006` §7.2 and `08_PRIVACY_MODEL.md` §4.3 define the preimage; the salt appears in neither the memo nor the receipt. Asserted by `privacy/commitment-salt-never-published.test.ts` (specified, not implemented).                                                                                                                  |
+| **Referential integrity preserved**                   | `ON DELETE RESTRICT` on `intents(id)`: an intent with a commitment record cannot be deleted. This is intentional — the commitment is permanent, so the row it belongs to must be too.                                                                                                                                                                                                                                                                           |
+| **Historical verification after ciphertext deletion** | Verification recomputes `SHA256(canonical_json({commitment_salt, ...terms}))` from the **salt plus the terms the verifier already has** (from the receipt, the memo and the chain). The ciphertext is not an input. Proven by running the **actual retention job from §2.14.1** against an aged terminal intent: `R3-02/04: after the real job — ciphertext gone, salt intact (32 B), ...` and `R3-02: the salt is byte-identical after the retention job ran`. |
+
+**Who may read the salt, and under what authorization.** The salt is an anti-enumeration value, not
+key material — it does not decrypt anything. It is nevertheless CONFIDENTIAL (`ADR-0006` §3.2)
+because salt + commitment + guessed terms is an oracle.
+
+| Reader                                          | Authorized? | Authorization mechanism                                                                                                                                                                  |
+| ----------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application process (receipt verification path) | Yes         | Service role, read-only. Every read writes an `audit_events` row with `action = 'commitment_salt.read'` and the `intent_id`.                                                             |
+| Trader who owns the intent                      | Yes         | `GET /api/intents/:id/commitment` — session must match `intents.owner_user_id`. Returns salt + commitment so the trader can verify their own receipt independently of the platform.      |
+| Operator / auditor                              | Yes         | Admin role, audited. Used for dispute replay.                                                                                                                                            |
+| Market makers                                   | **No**      | No MM endpoint returns it; the RFQ payload does not include it (`ADR-0006` §2.3).                                                                                                        |
+| Anonymous / public API                          | **No**      | Not exposed. The public receipt carries the commitment digest only.                                                                                                                      |
+| Database role used by the retention job         | **No**      | The retention job has `DELETE` on `intent_secrets` and **no grant of any kind** on `intent_commitments`. That is the second, independent reason the standard job cannot remove the salt. |
+
+**Why duplicate `commitment` into this table.** `intents.commitment` already holds it. The copy
+exists so that verification needs exactly one row — the permanent one — and so that a divergence
+between the two copies (a partial write, a manual edit, a bad migration) is detectable by a
+consistency check rather than silently accepted. The validator asserts the two agree for
+every seeded intent.
+
+#### 2.5.4 What this changes in the retention job
+
+The salt is created **in the same transaction as the intent** and never touched again. The retention
+job is therefore purely additive in effect:
+
+```text
+retention job, per run:
+  DELETE  FROM intent_secrets      -- ciphertext only; the salt is not in this table
+  UPDATE  intents SET owner_wallet = NULL, wallet_purged_at = now()   -- R3-04
+  UPDATE  intents SET outcome = NULL, side = NULL, expires_at = NULL,
+                      mirrors_purged_at = now()
+  -- intent_commitments: no statement. It is permanent by construction.
+```
+
+The absence of a statement is the design. It is asserted positively (the validator runs the real job
+and finds the salt still readable after the ciphertext is gone) and negatively (negative control N-11
+injects a `DELETE FROM intent_commitments` into the job and the validator fails).
 
 ### 2.6 Market makers
 
@@ -266,30 +420,137 @@ RFQs, because inventory is only checked when a plan is built. Concurrent-exposur
 **not implemented in v1** and is tracked in `02_TECHNICAL_DEBT.md`. The per-RFQ limit does not
 close it and must not be presented as if it does.
 
-### 2.7 RFQ
+### 2.7 RFQ — with an explicit baseline-availability state (R3-05)
+
+Revision 2 declared `amm_baseline_out_raw bigint NOT NULL` and described C1 as "a baseline is
+mandatory; NULL is unrepresentable". **That encoding asserted as a database invariant something the
+system cannot currently produce.** OQ-1 is open: `@pm-amm/sdk` 0.2.0 ships no exact,
+fee-and-accrual-correct quote primitive, so on the day this schema is implemented there is no code
+path that can compute `amm_baseline_out_raw` at all. A `NOT NULL` column would have forced either a
+fabricated value or an inability to open an RFQ — both forbidden.
+
+The correction is **not** to make the baseline optional in the product. It is to represent its
+availability explicitly, so that "no baseline yet" is a state the system can be in, observe, refuse
+to route on, and recover from.
 
 ```sql
 CREATE TABLE rfq_sessions (
   id                   uuid PRIMARY KEY,
   intent_id            uuid NOT NULL UNIQUE REFERENCES intents(id) ON DELETE CASCADE,
   state                text NOT NULL CHECK (state IN ('OPEN','CLOSED','EXPIRED','CANCELLED')),
-  -- C1: a baseline is mandatory. NULL is unrepresentable.
-  amm_baseline_out_raw bigint NOT NULL CHECK (amm_baseline_out_raw > 0),
-  amm_quote_json       jsonb  NOT NULL,
+  -- R3-05: explicit availability. See §2.7.1 for the state machine and §2.7.2 for
+  -- what the router must refuse in each state.
+  baseline_state       text NOT NULL DEFAULT 'PENDING'
+                         CHECK (baseline_state IN
+                           ('PENDING','AVAILABLE','STALE','UNAVAILABLE')),
+  -- NULL unless baseline_state = 'AVAILABLE'. The pairing is enforced below.
+  amm_baseline_out_raw bigint CHECK (amm_baseline_out_raw IS NULL
+                                     OR amm_baseline_out_raw > 0),
+  amm_quote_json       jsonb,
   -- Which snapshot the baseline was computed from (ADR-0008 OQ-7 evidence).
-  baseline_market_id   text   NOT NULL,
-  baseline_slot        bigint NOT NULL CHECK (baseline_slot >= 0),
+  baseline_market_id   text,
+  baseline_slot        bigint CHECK (baseline_slot IS NULL OR baseline_slot >= 0),
+  -- Why the baseline is not AVAILABLE. Typed, so the router and the UI branch on
+  -- a code rather than on a string.
+  baseline_reason      text CHECK (baseline_reason IS NULL OR baseline_reason IN
+                         ('QUOTE_PRIMITIVE_UNAVAILABLE',   -- OQ-1 open
+                          'MARKET_STATE_UNAVAILABLE',     -- no snapshot at the needed slot
+                          'MARKET_NOT_EXECUTABLE',        -- §2.7.2 eligibility
+                          'ACCRUAL_MODEL_UNAVAILABLE',    -- F-05: stored reserves are stale
+                          'BASELINE_STALE')),             -- produced, but past its freshness bound
+  baseline_computed_at timestamptz,
   opened_at            timestamptz NOT NULL DEFAULT now(),
   closes_at            timestamptz NOT NULL,
   CHECK (closes_at > opened_at),
+  -- baseline_state ⇄ payload. Presence is tied to "was a baseline ever computed":
+  -- AVAILABLE and STALE both carry it (STALE's value is still evidence — "what we
+  -- quoted, and when"), while PENDING and UNAVAILABLE never do.
+  CHECK ((baseline_state IN ('AVAILABLE','STALE'))
+         = (amm_baseline_out_raw IS NOT NULL
+            AND amm_quote_json IS NOT NULL
+            AND baseline_market_id IS NOT NULL
+            AND baseline_slot IS NOT NULL
+            AND baseline_computed_at IS NOT NULL)),
+  -- A typed reason is required exactly when the baseline is not usable: STALE and
+  -- UNAVAILABLE. AVAILABLE needs none, and PENDING means "not yet attempted".
+  CHECK ((baseline_state IN ('STALE','UNAVAILABLE')) = (baseline_reason IS NOT NULL)),
+  -- STALE's reason is not free-form: it is the staleness code and nothing else.
+  CHECK (baseline_state <> 'STALE' OR baseline_reason = 'BASELINE_STALE'),
   FOREIGN KEY (baseline_market_id, baseline_slot)
     REFERENCES market_state_snapshots (market_id, slot)
 );
 CREATE INDEX ON rfq_sessions (state, closes_at);
+CREATE INDEX ON rfq_sessions (baseline_state) WHERE baseline_state <> 'AVAILABLE';
 ```
 
-**`amm_quote_json` is CONFIDENTIAL and is not encrypted.** It reconstructs the intent's size in a
-market with a known reserve state. Classified and disclosed in `ADR-0006` §3.3; encryption is OQ-8.
+#### 2.7.1 Baseline availability states — the complete set
+
+| `baseline_state` | Meaning                                                                  | Payload present? | `baseline_reason`      | Router behaviour                                  |
+| ---------------- | ------------------------------------------------------------------------ | ---------------- | ---------------------- | ------------------------------------------------- |
+| `PENDING`        | Not yet attempted. The initial value on RFQ open.                        | no               | must be `NULL`         | **No route may be produced.** RFQ may still open. |
+| `AVAILABLE`      | Computed from the named snapshot, within the freshness bound.            | yes              | must be `NULL`         | Baseline-dependent candidates permitted.          |
+| `STALE`          | Computed once, but the snapshot is now outside `baseline_max_age_slots`. | yes              | `'BASELINE_STALE'`     | **No route may be produced**; re-quote required.  |
+| `UNAVAILABLE`    | Cannot be computed, for the typed reason in `baseline_reason`.           | no               | one of the four others | **No route may be produced.** Fail closed.        |
+
+`STALE` retains its payload because the value is still useful evidence ("what we quoted and when"),
+while `UNAVAILABLE` never had one. Collapsing them into one state would have lost the ability to
+distinguish "we quoted and it aged" from "we never could quote" — the same class of error R3-03 found
+in `unsigned_tx_b64`.
+
+The pairing is enforced in both directions, so all four states are the only representable ones and
+each carries exactly the payload its meaning implies:
+
+- payload present ⟺ `baseline_state IN ('AVAILABLE','STALE')`;
+- reason present ⟺ `baseline_state IN ('STALE','UNAVAILABLE')`;
+- `STALE`'s reason is pinned to `'BASELINE_STALE'`, so a stale baseline cannot be relabelled as a
+  different failure.
+
+`baseline_reason = 'QUOTE_PRIMITIVE_UNAVAILABLE'` is **the state the system is in today**, while
+OQ-1 is open. That is a fact this schema can now represent instead of forbidding.
+
+#### 2.7.2 AMM eligibility prerequisites — the one canonical list (R3-06)
+
+Every document that says "the AMM is available" refers to this table. If a prerequisite is not met,
+the AMM is **not executable for that market at that time**, and no document may describe AMM-only as
+an unconditional fallback.
+
+| #   | Prerequisite                                                                     | Checked how                                                    | Failure code (`ADR-0008` §8)  |
+| --- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------- |
+| E1  | Market exists, is not resolved, `end_ts` is at least `min_time_to_expiry_s` away | On-chain `Market` account; `ADR-0004` §3 program preconditions | `MARKET_NOT_EXECUTABLE`       |
+| E2  | `market.l_zero > 0` and reserves are non-zero (program's own liquidity guard)    | On-chain account read                                          | `AMM_INSUFFICIENT_LIQUIDITY`  |
+| E3  | `dao_usdc` ATA exists                                                            | `getAccountInfo` pre-flight                                    | `MARKET_DAO_ATA_MISSING`      |
+| E4  | `creator_usdc` ATA exists                                                        | `getAccountInfo` pre-flight                                    | `MARKET_CREATOR_ATA_MISSING`  |
+| E5  | Trader's YES **and** NO ATAs can be created (trader can pay rent)                | Balance check before build                                     | `INSUFFICIENT_TRADER_BALANCE` |
+| E6  | A market-state snapshot exists at the slot the baseline is computed from         | `market_state_snapshots` row                                   | `MARKET_STATE_UNAVAILABLE`    |
+| E7  | **An exact, fee- and accrual-correct quote can be computed**                     | `PredictPort.quoteSwap` — **not implemented, OQ-1**            | `AMM_BASELINE_REQUIRED`       |
+| E8  | The program-data hash matches the configured expected hash                       | `verifyProgramDataHash()`                                      | `PROGRAM_HASH_MISMATCH`       |
+
+**E7 is not satisfied today.** Therefore, in the current tree, the honest statement is: _the AMM is
+eligible in principle for markets meeting E1–E6 and E8, but no AMM quote — baseline or leg — can be
+produced until OQ-1 is resolved._ AMM-only is a **conditional** path, and the condition is currently
+false.
+
+#### 2.7.3 Can an intent be accepted but not routed while OQ-1 is open?
+
+**Yes, and the schema must be able to say so.** The states are distinct and both are reachable:
+
+| Situation                                                                           | Intent state                | RFQ `baseline_state` | Router outcome                                                                  |
+| ----------------------------------------------------------------------------------- | --------------------------- | -------------------- | ------------------------------------------------------------------------------- |
+| Baseline computable, an admissible MM quote exists                                  | `QUOTE_SELECTED`            | `AVAILABLE`          | Plan selected (MM-only or split).                                               |
+| Baseline computable, no MM quotes                                                   | `QUOTE_SELECTED`            | `AVAILABLE`          | AMM-only plan selected.                                                         |
+| **Baseline not computable, an MM quote beats nothing because there is no baseline** | `RFQ_OPEN` → `FAILED`       | `UNAVAILABLE`        | **No route.** Typed `AMM_BASELINE_REQUIRED`; intent fails closed at RFQ expiry. |
+| Baseline was computable, now stale, re-quote budget exhausted                       | `QUOTE_SELECTED` → `FAILED` | `STALE`              | `REQUOTE_BUDGET_EXHAUSTED`.                                                     |
+
+The second row is the one this correction makes representable. **An intent may be accepted,
+encrypted, stored and put into `RFQ_OPEN`, and then fail without ever being routed** — because the
+platform cannot price it. That is the correct fail-closed behaviour, and it is a materially
+different claim from "every intent is priced against the AMM".
+
+**This is a product-visible degradation and it is disclosed:** while OQ-1 is open, SHROUDX cannot
+complete _any_ settlement, because C2 (an MM must beat the AMM at the traded size) also requires a
+baseline. The MM-only path is **not** an escape hatch — an MM leg is only admissible if it beats the
+baseline, so with no baseline there is no admissible MM leg either. `ADR-0008` §2 C1/C2/C3 and
+`11_SYSTEM_ARCHITECTURE.md` §5 are corrected to say this.
 
 ```sql
 CREATE TABLE rfq_participants (
@@ -300,6 +561,11 @@ CREATE TABLE rfq_participants (
   PRIMARY KEY (rfq_id, mm_id)
 );
 ```
+
+**`amm_quote_json` is CONFIDENTIAL and is not encrypted.** It reconstructs the intent's size in a
+market with a known reserve state. Classified and disclosed in `ADR-0006` §3.3; encryption is OQ-8.
+It is `NULL` whenever `baseline_state <> 'AVAILABLE'`, so a session that never had a baseline holds
+no reconstructing artifact either.
 
 ### 2.8 Quotes — versioned, immutable, explicitly superseded
 
@@ -403,6 +669,10 @@ CREATE TABLE routing_decisions (
   candidates_json      jsonb NOT NULL,
   chosen_plan_json     jsonb NOT NULL,
   objective_value_raw  bigint NOT NULL CHECK (objective_value_raw > 0),
+  -- R3-05: a decision is only written when a baseline existed. A decision with no
+  -- baseline is not a decision, so this stays NOT NULL *here* — unlike rfq_sessions,
+  -- where "no baseline yet" is a legitimate state. The difference is that this table
+  -- records attempts that were actually evaluated.
   amm_baseline_out_raw bigint NOT NULL CHECK (amm_baseline_out_raw > 0),
   improvement_raw      bigint NOT NULL,
   improvement_bps      integer NOT NULL CHECK (improvement_bps BETWEEN -10000 AND 10000),
@@ -469,7 +739,7 @@ Two properties it buys:
 - **The exact `quote_id` and the exact per-leg amounts** are relationally bound. An execution can
   then be checked against the decision it claims to implement.
 
-### 2.10 Executions — uniqueness where `UNIQUE(quote_id)` fails
+### 2.10 Executions — uniqueness where `UNIQUE(quote_id)` fails, and a real lifecycle
 
 ```sql
 CREATE TABLE executions (
@@ -482,8 +752,12 @@ CREATE TABLE executions (
   state                 text NOT NULL CHECK (state IN
                           ('BUILDING','AWAITING_MM_SIG','AWAITING_TRADER_SIG',
                            'SUBMITTED','CONFIRMED','EXPIRED','FAILED','UNKNOWN')),
+  -- R3-03: the transaction lifecycle as an explicit tri-state. See §2.10.2.
+  tx_state              text NOT NULL DEFAULT 'NOT_BUILT'
+                          CHECK (tx_state IN ('NOT_BUILT','BUILT','PURGED')),
   -- CONFIDENTIAL pre-settlement; PUBLIC-ON-CHAIN after CONFIRMED (ADR-0006 §3.5)
-  plan_json             jsonb NOT NULL,
+  plan_json             jsonb,
+  plan_purged_at        timestamptz,
   unsigned_tx_b64       text,
   tx_purged_at          timestamptz,
   mm_signature          text,
@@ -497,7 +771,24 @@ CREATE TABLE executions (
   terminal_at           timestamptz,
   confirmed_at          timestamptz,
   UNIQUE (idempotency_key),
-  CHECK (unsigned_tx_b64 IS NOT NULL OR tx_purged_at IS NOT NULL),
+  -- plan_json: present unless explicitly purged (paired marker, like the intent mirrors)
+  CHECK (plan_purged_at IS NOT NULL OR plan_json IS NOT NULL),
+  CHECK (plan_purged_at IS NULL OR plan_json IS NULL),
+  -- tx_state ⇄ (unsigned_tx_b64, tx_purged_at): exactly one of three cases holds.
+  -- These three CHECKs are mutually exclusive and jointly exhaustive, so an
+  -- inconsistent combination is unrepresentable rather than merely undocumented.
+  CHECK ((tx_state = 'NOT_BUILT') = (unsigned_tx_b64 IS NULL AND tx_purged_at IS NULL)),
+  CHECK ((tx_state = 'BUILT')     = (unsigned_tx_b64 IS NOT NULL AND tx_purged_at IS NULL)),
+  CHECK ((tx_state = 'PURGED')    = (unsigned_tx_b64 IS NULL AND tx_purged_at IS NOT NULL)),
+  -- A transaction may only be purged once the execution is terminal. An UNKNOWN
+  -- execution's artifact is evidence and must survive (§2.10.2, ADR-0006 §3.5.1).
+  CHECK (tx_state <> 'PURGED' OR terminal_at IS NOT NULL),
+  -- No state that requires a signed message may be entered without a built tx.
+  -- Stated as an allow-list of the only two states that can legitimately precede a
+  -- build: the initial BUILDING row, and a pre-build FAILED. Every other state
+  -- implies a message existed (EXPIRED is only reachable from AWAITING_* / SUBMITTED,
+  -- per the transition table in §2.12), so it cannot coexist with NOT_BUILT.
+  CHECK (tx_state <> 'NOT_BUILT' OR state IN ('BUILDING','FAILED')),
   CHECK (error_detail IS NULL OR error_code IS NOT NULL),
   CHECK ((state IN ('CONFIRMED','EXPIRED','FAILED')) = (terminal_at IS NOT NULL)),
   CHECK (state <> 'CONFIRMED' OR (confirmed_at IS NOT NULL AND tx_signature IS NOT NULL))
@@ -519,7 +810,100 @@ CREATE UNIQUE INDEX executions_one_per_quote
 
 CREATE INDEX ON executions (intent_id);
 CREATE INDEX ON executions (state) WHERE terminal_at IS NULL;
+CREATE INDEX ON executions (tx_state) WHERE tx_state <> 'BUILT';
 ```
+
+#### 2.10.1 Why the previous constraint was wrong
+
+Revision 2 had:
+
+```text
+CHECK (unsigned_tx_b64 IS NOT NULL OR tx_purged_at IS NOT NULL)
+```
+
+The intent was "you may only be missing the transaction if you purged it". The effect was that a
+**legitimate initial `BUILDING` row — one whose transaction has not been constructed yet — was
+rejected**, because at insert time the transaction does not exist and no purge has happened. The
+only ways to satisfy it were to insert the row already carrying a transaction (making `BUILDING`
+meaningless) or to stamp a false `tx_purged_at` (falsifying an audit field). Both are worse than the
+bug.
+
+The deeper error was **conflating two different absences**. A `NULL` in a nullable column cannot
+distinguish:
+
+1. the transaction **has not been built yet**;
+2. the transaction **was built and later purged** under retention.
+
+Those have opposite meanings for an auditor and opposite retention consequences. One column with two
+`NULL` meanings is the defect; `tx_state` is the fix.
+
+#### 2.10.2 The execution lifecycle, and the valid column combination for every state
+
+`tx_state` is the transaction's own lifecycle. It is deliberately **not** a ninth execution state:
+adding `BUILT`/`PURGED` to the `state` enum would have forced new transition edges and a new
+unresolved-set membership decision, and the two lifecycles are genuinely independent (a `CONFIRMED`
+execution's transaction is purged 90 days later without the execution changing state).
+
+| `tx_state`  | `unsigned_tx_b64` | `tx_purged_at` | Meaning                                                                                                      |
+| ----------- | ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `NOT_BUILT` | `NULL`            | `NULL`         | Not yet constructed. The legitimate initial `BUILDING` row.                                                  |
+| `BUILT`     | present           | `NULL`         | Constructed and persisted; awaiting signatures / submission                                                  |
+| `PURGED`    | `NULL`            | set            | Constructed, then deleted under retention. Evidence of the build remains in `tx_signature` / `mm_signature`. |
+
+Valid combinations per execution `state` — **this table is asserted exhaustively** by the validator,
+which attempts all 24 `(state, tx_state)` pairs and checks acceptance against it (`R3-03: all 24
+(state, tx_state) pairs match the documented matrix`):
+
+| `state`               | `NOT_BUILT` | `BUILT`   | `PURGED`  | Notes                                                                                   |
+| --------------------- | ----------- | --------- | --------- | --------------------------------------------------------------------------------------- |
+| `BUILDING`            | **valid**   | valid     | —         | Initial row. `NOT_BUILT` is the normal case; `BUILT` after the builder writes the tx.   |
+| `AWAITING_MM_SIG`     | rejected    | **valid** | —         | A message must exist before an MM can sign it.                                          |
+| `AWAITING_TRADER_SIG` | rejected    | **valid** | —         | Same.                                                                                   |
+| `SUBMITTED`           | rejected    | **valid** | —         | A submitted transaction has a signature, hence a message.                               |
+| `UNKNOWN`             | rejected    | **valid** | —         | Artifact is evidence; never purged (§2.10.3).                                           |
+| `CONFIRMED`           | rejected    | valid     | **valid** | `PURGED` is reachable 90 d after `confirmed_at`; `tx_signature` remains.                |
+| `EXPIRED`             | rejected    | valid     | **valid** | Same rule, 90 d after the terminal timestamp.                                           |
+| `FAILED`              | **valid**   | valid     | **valid** | `NOT_BUILT` + `FAILED` = a **pre-build** failure (no transaction was ever constructed). |
+
+Two consequences worth stating, because they are what make the design honest:
+
+- **A pre-build failure is structurally identifiable.** It is `state = 'FAILED' AND tx_state =
+'NOT_BUILT'` — not a string prefix on an error code, and not a fabricated timestamp. ADR-0006
+  §3.5.1's retention case for "rejected before build" now maps onto this, because **the execution
+  state enum has no `REJECTED` member and does not need one** (§2.10.4).
+- **A purged transaction is structurally identifiable.** `tx_state = 'PURGED'` proves a build
+  happened; `tx_state = 'NOT_BUILT'` proves it did not. An auditor can tell them apart, which the
+  single nullable column made impossible.
+
+#### 2.10.3 `UNKNOWN` and purging
+
+`tx_state = 'PURGED'` requires `terminal_at IS NOT NULL`. `UNKNOWN` is not terminal, so an
+unresolved execution's transaction can never be purged while the outcome is unknown — the artifact
+is the evidence needed to reconcile it. This is enforced by a `CHECK`, not by a comment.
+
+#### 2.10.4 ADR-0006 §3.5.1's `REJECTED` case — reconciled, not adopted
+
+Revision 2 of `ADR-0006` had a retention branch:
+
+```text
+IF state = 'REJECTED' (pre-build) -> both purged at 30 d
+```
+
+**`REJECTED` is not a member of the execution state enum.** It is a member of the _intent_ and
+_quote_ enums. The branch described a real case (a plan that failed before any transaction existed)
+with a state name that does not exist, so it could never have been implemented.
+
+Reconciliation: the case is real and is now expressed with columns that exist —
+`state = 'FAILED' AND tx_state = 'NOT_BUILT'` — and ADR-0006 §3.5.1 is corrected to use it. **No
+execution state is added.** Adding `REJECTED` to `executions` would have required a new transition
+edge, a decision about whether it belongs in the unresolved partial index, and a second meaning for
+"failed"; the two columns already carry the information, so a ninth state would be unjustified.
+
+**`plan_json` and `unsigned_tx_b64` are CONFIDENTIAL, not public.** Revision 1 classified
+`unsigned_tx_b64` as INTERNAL "because it contains public transaction data". A transaction is
+public _after broadcast_; an unsigned message is a pre-settlement artifact encoding every amount.
+Both columns are nullable and paired with an explicit `*_purged_at` column, so "purged" is
+distinguishable from "never written" — an audit can tell the difference.
 
 ### 2.10.1 Decision legs (created after `quotes` and `routing_decisions`)
 
@@ -631,6 +1015,37 @@ an RPC that later proves to have served stale data must be re-checkable without 
 in ADR-0008 §9.2 / OQ-7 is a data change rather than a migration. Until it is populated _and_ its
 hash is committed in the settlement memo, the platform may **not** claim the baseline is
 independently verifiable on-chain.
+
+#### 2.11.1 Receipt integrity — what the schema does and does not guarantee (check C)
+
+| Property                                                          | Enforced? | Mechanism / reason                                                                                                                                      |
+| ----------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `receipts` append-only                                            | **Yes**   | `BEFORE UPDATE OR DELETE` trigger (§2.14.2), not merely a grant                                                                                         |
+| `receipt_verifications` append-only and separately growing        | **Yes**   | Same trigger + `UNIQUE(receipt_id, seq)`; latest = `ORDER BY seq DESC LIMIT 1`                                                                          |
+| MM-only receipt does not fabricate AMM execution amounts          | **Yes**   | `CHECK ((amm_in_raw IS NULL) = (amm_out_raw IS NULL))` — both null or both present; there is no default and no `COALESCE` to zero                       |
+| A receipt always has at least one real leg                        | **Yes**   | `CHECK (amm_in_raw IS NOT NULL OR mm_out_raw > 0)` and the `mm_in_raw` twin                                                                             |
+| `price_improvement_raw` consistent with the actual execution mode | **Yes**   | `CHECK (price_improvement_raw = GREATEST(0, COALESCE(amm_out_raw,0) + mm_out_raw − amm_baseline_out_raw))` — computed from the legs that actually ran   |
+| `amm_baseline_out_raw` always present                             | **Yes**   | `NOT NULL CHECK (> 0)`. Sound **only because** no receipt can be written without a route, and no route exists without an `AVAILABLE` baseline (§2.7.1). |
+| `amm_baseline_evidence` present                                   | **No**    | NULL in v1 (OQ-7)                                                                                                                                       |
+| The baseline is independently recomputable by a third party       | **No**    | Impossible without OQ-7 evidence **and** OQ-1's quote primitive. No document may claim otherwise (`ADR-0008` §9.2).                                     |
+| The receipt proves the route was the best available               | **No**    | Losing quotes are never published (`ADR-0006` §3.6).                                                                                                    |
+
+**The price-improvement formula is consistent across all three execution modes**, which is what
+check C asked for. Worked through:
+
+| Mode         | `amm_out_raw` | `mm_out_raw` | `price_improvement_raw` becomes                        |
+| ------------ | ------------- | ------------ | ------------------------------------------------------ |
+| C-A AMM-only | `E_amm`       | 0            | `GREATEST(0, E_amm − baseline)` = 0 (equal)            |
+| C-B MM-only  | NULL → 0      | `M_out`      | `GREATEST(0, M_out − baseline)` = the MM's improvement |
+| C-C split    | `A_out`       | `M_out`      | `GREATEST(0, A_out + M_out − baseline)`                |
+
+In C-A the baseline is the AMM's own output at the **full** size and the leg executed at that same
+full size, so the improvement is exactly zero — **not** a fabricated positive number. In C-B there
+is no AMM execution, so `amm_out_raw` is `NULL` and contributes 0 rather than being invented. This
+is the specific defect check C named ("MM-only receipts must not fabricate AMM execution amounts"),
+and the `CHECK` makes the fabricated version unrepresentable: setting `amm_out_raw` on an MM-only
+receipt would fail `(amm_in_raw IS NULL) = (amm_out_raw IS NULL)` unless `amm_in_raw` were also
+fabricated, and then `fee_raw`/`price_improvement_raw` consistency would break.
 
 ### 2.12 State transitions — the enforcement that `CHECK` cannot provide
 
@@ -798,6 +1213,208 @@ confidential fields. Enforcement is a typed allow-list in the emitter plus
 `privacy/event-payload-allowlist.test.ts`. This is stated because revision 1 wrote "NEVER contains
 confidential fields" as if the column enforced it.
 
+### 2.14 Retention and append-only, as enforced properties (R3 findings B and C)
+
+A retention policy that exists only as prose is not a policy. This section makes each documented
+retention rule correspond to an executable statement, and each documented append-only table
+correspond to an enforced property.
+
+#### 2.14.1 The retention job — every purge target and its statement
+
+One job, `retention/purge.ts`, runs on a schedule and executes exactly these statements in one
+transaction per batch. Every target is nullable and paired with a `*_purged_at` marker.
+
+| #   | Data                                         | Retention       | Statement                                                                                                                                                                                       | Marker column       | Never touches                               |
+| --- | -------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------- |
+| R1  | `intent_secrets` (ciphertext)                | terminal + 90 d | `DELETE FROM intent_secrets WHERE intent_id IN (SELECT id FROM intents WHERE terminal_at < now() - interval '90 days')`                                                                         | — (row deleted)     | **`intent_commitments`** (R3-02)            |
+| R2  | `intents.owner_wallet`                       | terminal + 90 d | `UPDATE intents SET owner_wallet = NULL, wallet_purged_at = now() WHERE wallet_purged_at IS NULL AND terminal_at < now() - interval '90 days'`                                                  | `wallet_purged_at`  | `owner_user_id`, `commitment`, `state`      |
+| R3  | `intents` mirrors                            | terminal + 90 d | `UPDATE intents SET outcome = NULL, side = NULL, expires_at = NULL, mirrors_purged_at = now() WHERE mirrors_purged_at IS NULL AND terminal_at < now() - interval '90 days'`                     | `mirrors_purged_at` | `commitment`, `state`, `terminal_at`        |
+| R4  | `executions.unsigned_tx_b64`                 | terminal + 90 d | `UPDATE executions SET unsigned_tx_b64 = NULL, tx_state = 'PURGED', tx_purged_at = now() WHERE tx_state = 'BUILT' AND terminal_at IS NOT NULL AND terminal_at < now() - interval '90 days'`     | `tx_purged_at`      | `tx_signature`, `mm_signature`, `plan_json` |
+| R5  | `executions.plan_json` (non-confirmed)       | terminal + 90 d | `UPDATE executions SET plan_json = NULL, plan_purged_at = now() WHERE plan_purged_at IS NULL AND terminal_at IS NOT NULL AND state <> 'CONFIRMED' AND terminal_at < now() - interval '90 days'` | `plan_purged_at`    | confirmed plans (permanent)                 |
+| R6  | `executions.error_detail`                    | 30 d            | `UPDATE executions SET error_detail = NULL, error_purged_at = now() WHERE error_purged_at IS NULL AND created_at < now() - interval '30 days'`                                                  | `error_purged_at`   | `error_code`                                |
+| R7  | `routing_decisions.candidates_json`          | 1 y             | `UPDATE routing_decisions SET candidates_json = '[]'::jsonb WHERE decided_at < now() - interval '1 year'`                                                                                       | (payload emptied)   | the decision row, `chosen_plan_json`        |
+| R8  | `rfq_sessions`, `rfq_participants`, `quotes` | 1 y             | `DELETE FROM rfq_sessions WHERE opened_at < now() - interval '1 year'` (participants/quotes cascade)                                                                                            | —                   | `routing_decisions` (no FK to rfq)          |
+| R9  | `domain_events`, `audit_events`              | 1 y             | archive to cold storage, then `DELETE` rows older than the archive watermark                                                                                                                    | —                   | append-only until archived                  |
+| R10 | `intent_commitments`                         | **permanent**   | **no statement exists, by design**                                                                                                                                                              | —                   | —                                           |
+| R11 | `receipts`, `receipt_verifications`          | **permanent**   | **no statement exists, by design**                                                                                                                                                              | —                   | —                                           |
+
+**The job is executable SQL, not a description of one.** This matters for R3-02: the review asked
+for a negative control proving the salt cannot be accidentally removed by the _standard retention
+job_. That is only testable if the job is a real statement list the validator can run — so it is:
+
+```sql
+-- RETENTION_JOB_BEGIN — the standard retention job, verbatim.
+-- Ordering: children before parents so no FK is ever violated mid-batch.
+-- R6: error detail, 30 d (independent of terminality — a stuck BUILDING row also ages out).
+UPDATE executions SET error_detail = NULL, error_purged_at = now()
+ WHERE error_purged_at IS NULL
+   AND error_detail IS NOT NULL
+   AND created_at < now() - interval '30 days';
+
+-- R4: the transaction artifact, 90 d after terminal. tx_state and the marker move
+-- together, because the CHECK in §2.10 rejects any other combination.
+UPDATE executions SET unsigned_tx_b64 = NULL, tx_state = 'PURGED', tx_purged_at = now()
+ WHERE tx_state = 'BUILT'
+   AND terminal_at IS NOT NULL
+   AND terminal_at < now() - interval '90 days';
+
+-- R5: plan_json, 90 d after terminal, except for confirmed executions (permanent).
+UPDATE executions SET plan_json = NULL, plan_purged_at = now()
+ WHERE plan_purged_at IS NULL
+   AND plan_json IS NOT NULL
+   AND state <> 'CONFIRMED'
+   AND terminal_at IS NOT NULL
+   AND terminal_at < now() - interval '90 days';
+
+-- R2: the intent -> wallet join, 90 d after terminal.
+UPDATE intents SET owner_wallet = NULL, wallet_purged_at = now(), updated_at = now()
+ WHERE wallet_purged_at IS NULL
+   AND owner_wallet IS NOT NULL
+   AND terminal_at IS NOT NULL
+   AND terminal_at < now() - interval '90 days';
+
+-- R3: the intent mirrors, 90 d after terminal.
+UPDATE intents SET outcome = NULL, side = NULL, expires_at = NULL,
+                   mirrors_purged_at = now(), updated_at = now()
+ WHERE mirrors_purged_at IS NULL
+   AND terminal_at IS NOT NULL
+   AND terminal_at < now() - interval '90 days';
+
+-- R1: the ciphertext, 90 d after terminal. This is the ONLY statement that
+-- touches intent_secrets, and the table no longer contains the commitment salt.
+DELETE FROM intent_secrets
+ WHERE intent_id IN (SELECT id FROM intents
+                      WHERE terminal_at IS NOT NULL
+                        AND terminal_at < now() - interval '90 days');
+
+-- R7: routing candidates, 1 y. The decision row itself is retained.
+UPDATE routing_decisions SET candidates_json = '[]'::jsonb
+ WHERE decided_at < now() - interval '1 year';
+
+-- R8: RFQ artifacts, 1 y. Participants and quotes cascade from the session.
+DELETE FROM rfq_sessions
+ WHERE opened_at < now() - interval '1 year';
+
+-- R10/R11: intent_commitments, receipts and receipt_verifications are permanent.
+-- There is deliberately NO statement for them here. Adding one would be a defect,
+-- and negative control N-11 fails the build if anyone does.
+-- RETENTION_JOB_END
+```
+
+**R4's `tx_state = 'PURGED'` transition is part of the purge, not an afterthought.** The marker and
+the tri-state must move together, or the `CHECK` in §2.10 rejects the update. That is the point: the
+constraint forces the retention job to record _what_ it did.
+
+**R10 and R11 are "no statement" deliberately.** A permanent-retention claim is only meaningful if
+the retention job demonstrably does not target the table. Three independent mechanisms enforce it:
+
+1. **No statement** — the job above contains no reference to the table (N-11 proves this is load-bearing).
+2. **No grant** — the retention role cannot execute a `DELETE` even if a statement appeared (§ below).
+3. **Append-only trigger** — `reject_mutation()` refuses `UPDATE`/`DELETE` at the row level (§2.14.2).
+
+Any one of the three would suffice; all three exist because permanent data is the one category where
+a single mistake is unrecoverable.
+
+**Retention job authorization.** The job runs as a dedicated role with:
+
+| Grant                                                                                                                  | Table                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `DELETE`                                                                                                               | `intent_secrets`                                                               |
+| `SELECT`, `UPDATE (owner_wallet, wallet_purged_at, outcome, side, expires_at, mirrors_purged_at, updated_at)`          | `intents`                                                                      |
+| `SELECT`, `UPDATE (unsigned_tx_b64, tx_state, tx_purged_at, plan_json, plan_purged_at, error_detail, error_purged_at)` | `executions`                                                                   |
+| `SELECT`, `UPDATE (candidates_json)`                                                                                   | `routing_decisions`                                                            |
+| `DELETE`                                                                                                               | `rfq_sessions`                                                                 |
+| `DELETE`                                                                                                               | `domain_events`, `audit_events`                                                |
+| **no grant of any kind**                                                                                               | `intent_commitments`, `receipts`, `receipt_verifications`, `state_transitions` |
+
+The grant list is **executable**, not aspirational. It is applied by the migration and asserted by
+privilege introspection (`has_table_privilege` / `has_column_privilege`), so a later edit that widens
+the role fails a test rather than quietly widening the blast radius:
+
+```sql
+-- The retention role. NOLOGIN: it is assumed by the job process, never logged into.
+CREATE ROLE shroudx_retention NOLOGIN;
+
+-- R1: ciphertext only.
+GRANT DELETE ON intent_secrets TO shroudx_retention;
+
+-- R2/R3: column-level UPDATE. The role cannot touch commitment, state, or terminal_at.
+GRANT SELECT ON intents TO shroudx_retention;
+GRANT UPDATE (owner_wallet, wallet_purged_at, outcome, side, expires_at,
+              mirrors_purged_at, updated_at) ON intents TO shroudx_retention;
+
+-- R4/R5/R6: column-level UPDATE. tx_signature, mm_signature and state are unreachable.
+GRANT SELECT ON executions TO shroudx_retention;
+GRANT UPDATE (unsigned_tx_b64, tx_state, tx_purged_at, plan_json, plan_purged_at,
+              error_detail, error_purged_at) ON executions TO shroudx_retention;
+
+-- R7
+GRANT SELECT ON routing_decisions TO shroudx_retention;
+GRANT UPDATE (candidates_json) ON routing_decisions TO shroudx_retention;
+
+-- R8
+GRANT DELETE ON rfq_sessions TO shroudx_retention;
+
+-- R9
+GRANT SELECT ON domain_events TO shroudx_retention;
+GRANT DELETE ON domain_events TO shroudx_retention;
+GRANT SELECT ON audit_events TO shroudx_retention;
+GRANT DELETE ON audit_events TO shroudx_retention;
+
+-- R10/R11: deliberately NO grant on intent_commitments, receipts,
+-- receipt_verifications or state_transitions. This is the second, independent
+-- reason the standard retention job cannot destroy permanent data.
+```
+
+**The grant list is the second, independent enforcement.** Even if a future edit to the job's SQL
+added `DELETE FROM intent_commitments`, the role cannot execute it. Column-level `UPDATE` grants
+also make it impossible for the job to touch `intents.commitment` or `executions.tx_signature` —
+so a retention bug cannot destroy receipt-verification inputs.
+
+**What the grants do not cover.** `R8`'s cascade into `rfq_participants` and `quotes` is performed
+by the referential-integrity machinery as the **table owner**, so the retention role needs no
+`DELETE` on those two tables and deliberately does not have one. That is stated because it looks like
+a missing grant: it is not, and granting it would widen the role for no reason.
+
+#### 2.14.2 Append-only, enforced by trigger not by grant (check C)
+
+`receipts` and `receipt_verifications` are documented as append-only. In revision 2 that was a
+_privilege_ claim: the application role had no `UPDATE`/`DELETE` grant. A grant is not a property —
+a migration, a `SECURITY DEFINER` function, or a role with broader privileges bypasses it silently.
+
+```sql
+CREATE FUNCTION reject_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only: % is not permitted',
+    TG_TABLE_NAME, TG_OP
+    USING ERRCODE = 'check_violation';
+END;
+$$;
+
+CREATE TRIGGER receipts_append_only
+  BEFORE UPDATE OR DELETE ON receipts
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+CREATE TRIGGER receipt_verifications_append_only
+  BEFORE UPDATE OR DELETE ON receipt_verifications
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+
+CREATE TRIGGER intent_commitments_append_only
+  BEFORE UPDATE OR DELETE ON intent_commitments
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+```
+
+`intent_commitments` is included because it is the one table whose entire purpose is permanence: a
+mutation of a commitment salt or commitment digest would invalidate every receipt that references
+it, and the failure would be silent.
+
+**What this trigger does not do.** It does not prevent a `TRUNCATE` (which fires no row trigger) and
+it does not survive a superuser with `ALTER TABLE ... DISABLE TRIGGER`. Both are stated here rather
+than implied away. Validator assertions 34–36 cover `UPDATE`, `DELETE`, and the retention-job role's
+lack of privilege; the `TRUNCATE`/superuser cases are **not** covered and are recorded as an
+accepted residual in §9.2.
+
 ---
 
 ## 3. Constraint coverage — what is and is not enforced
@@ -826,15 +1443,20 @@ allocation procedure (§2.8) and detected by `UNIQUE(rfq_id, mm_id, version)` /
 
 ### 3.3 Cross-row invariants that no `CHECK` can express
 
-| Invariant                                | Enforced by                                         |
-| ---------------------------------------- | --------------------------------------------------- |
-| Version monotonicity                     | unique constraints + `FOR UPDATE` allocation (§2.8) |
-| One live quote per MM/RFQ                | partial unique index                                |
-| One live routing decision per intent     | partial unique index                                |
-| One unresolved / one confirmed execution | partial unique indexes (§2.10)                      |
-| At most one AMM leg per decision         | partial unique index                                |
-| Legal state transitions                  | trigger + transition table (§2.12)                  |
-| Exactly one execution per MM quote       | partial unique index                                |
+| Invariant                                                         | Enforced by                                                         |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Version monotonicity                                              | unique constraints + `FOR UPDATE` allocation (§2.8)                 |
+| One live quote per MM/RFQ                                         | partial unique index                                                |
+| One live routing decision per intent                              | partial unique index                                                |
+| One unresolved / one confirmed execution                          | partial unique indexes (§2.10)                                      |
+| At most one AMM leg per decision                                  | partial unique index                                                |
+| Legal state transitions                                           | trigger + transition table (§2.12)                                  |
+| Exactly one execution per MM quote                                | partial unique index                                                |
+| Baseline availability ⇄ baseline payload                          | paired `CHECK`s on `rfq_sessions` (§2.7.1)                          |
+| Transaction lifecycle tri-state                                   | three mutually-exclusive `CHECK`s on `executions` (§2.10.2)         |
+| No tx purge before terminal                                       | `CHECK (tx_state <> 'PURGED' OR terminal_at IS NOT NULL)` (§2.10.3) |
+| Wallet purge ⇄ marker                                             | paired `CHECK`s on `intents` (§2.4.1)                               |
+| `receipts`/`receipt_verifications`/`intent_commitments` immutable | `BEFORE UPDATE OR DELETE` trigger (§2.14.2)                         |
 
 ### 3.4 Expiry — the constraint that cannot exist
 
@@ -862,20 +1484,21 @@ is to make the timestamps unambiguous and the terms immutable.
 
 ## 4. Sensitive-field classification (see `ADR-0006` §3 for the full per-field inventory)
 
-| Column                                    | Class                          | Mechanism                                         |
-| ----------------------------------------- | ------------------------------ | ------------------------------------------------- |
-| `intent_secrets.ciphertext`               | CONFIDENTIAL                   | XChaCha20-Poly1305, AAD = intent id + key version |
-| `intent_secrets.commitment_salt`          | CONFIDENTIAL                   | random 32 bytes; anti-enumeration, not a key      |
-| `rfq_sessions.amm_quote_json`             | CONFIDENTIAL                   | **plaintext** — OQ-8                              |
-| `quotes.in_amount_raw` / `out_amount_raw` | CONFIDENTIAL                   | **plaintext** — OQ-8                              |
-| `routing_decisions.candidates_json`       | CONFIDENTIAL                   | **plaintext** — OQ-8                              |
-| `routing_decisions.chosen_plan_json`      | CONFIDENTIAL → PUBLIC-ON-CHAIN | **plaintext**                                     |
-| `executions.plan_json`                    | CONFIDENTIAL → PUBLIC-ON-CHAIN | **plaintext**                                     |
-| `executions.unsigned_tx_b64`              | CONFIDENTIAL → PUBLIC-ON-CHAIN | **plaintext**, purged after 90 d                  |
-| `executions.error_detail`                 | CONFIDENTIAL                   | **plaintext**, purged after 30 d                  |
-| `mm_api_keys.key_hash`                    | SECRET (hash only)             | SHA-256                                           |
-| `receipts.*`, `receipt_verifications.*`   | PUBLIC-ON-CHAIN                | plaintext by design                               |
-| `market_makers.signing_pubkey`            | PUBLIC                         | plaintext                                         |
+| Column                                    | Class                          | Mechanism                                                                       |
+| ----------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------- |
+| `intent_secrets.ciphertext`               | CONFIDENTIAL                   | XChaCha20-Poly1305, AAD = intent id + key version                               |
+| `intent_commitments.commitment_salt`      | CONFIDENTIAL                   | random 32 bytes; anti-enumeration, **not a key**; permanent; **never on-chain** |
+| `rfq_sessions.amm_quote_json`             | CONFIDENTIAL                   | **plaintext** — OQ-8; NULL unless `baseline_state = 'AVAILABLE'`                |
+| `quotes.in_amount_raw` / `out_amount_raw` | CONFIDENTIAL                   | **plaintext** — OQ-8                                                            |
+| `routing_decisions.candidates_json`       | CONFIDENTIAL                   | **plaintext** — OQ-8                                                            |
+| `routing_decisions.chosen_plan_json`      | CONFIDENTIAL → PUBLIC-ON-CHAIN | **plaintext**                                                                   |
+| `executions.plan_json`                    | CONFIDENTIAL → PUBLIC-ON-CHAIN | **plaintext**, purged after 90 d unless confirmed                               |
+| `executions.unsigned_tx_b64`              | CONFIDENTIAL → PUBLIC-ON-CHAIN | **plaintext**, purged after 90 d                                                |
+| `executions.error_detail`                 | CONFIDENTIAL                   | **plaintext**, purged after 30 d                                                |
+| `intents.owner_wallet`                    | CONFIDENTIAL                   | **plaintext**, purged 90 d after terminal (§2.4.1)                              |
+| `mm_api_keys.key_hash`                    | SECRET (hash only)             | SHA-256                                                                         |
+| `receipts.*`, `receipt_verifications.*`   | PUBLIC-ON-CHAIN                | plaintext by design; append-only by trigger                                     |
+| `market_makers.signing_pubkey`            | PUBLIC                         | plaintext                                                                       |
 
 No column stores a private key, seed phrase, or platform master key.
 
@@ -883,25 +1506,44 @@ No column stores a private key, seed phrase, or platform master key.
 
 ## 5. Retention (executable)
 
-| Data                                         | Retention           | Statement                                                                              |
-| -------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------- |
-| `intent_secrets`                             | terminal + 90 d     | `DELETE` (§2.5)                                                                        |
-| `intents` mirrors                            | terminal + 90 d     | `UPDATE intents SET outcome=NULL, side=NULL, expires_at=NULL, mirrors_purged_at=now()` |
-| `rfq_sessions`, `rfq_participants`, `quotes` | 1 y                 | `DELETE`                                                                               |
-| `routing_decisions.candidates_json`          | 1 y                 | `UPDATE ... SET candidates_json='[]'`                                                  |
-| `executions.unsigned_tx_b64`                 | 90 d after terminal | `UPDATE ... SET unsigned_tx_b64=NULL, tx_purged_at=now()`                              |
-| `executions.error_detail`                    | 30 d                | `UPDATE ... SET error_detail=NULL, error_purged_at=now()`                              |
-| `receipts`, `receipt_verifications`          | permanent           | —                                                                                      |
-| `domain_events`, `audit_events`              | 1 y                 | archive                                                                                |
-| Backups                                      | ≤ 35 d              | managed-Postgres schedule                                                              |
+The authoritative statement list is **§2.14.1**; this table is the summary. Each row names the
+statement that implements it, so no retention claim in this repository exists without executable
+SQL behind it.
+
+| Data                                         | Retention           | Statement                                                                          |
+| -------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------- |
+| `intent_secrets` (ciphertext only)           | terminal + 90 d     | `DELETE` (§2.5.2)                                                                  |
+| **`intent_commitments` (salt + commitment)** | **permanent**       | **no statement — excluded by grant and by append-only trigger (§2.5.3)**           |
+| `intents.owner_wallet`                       | terminal + 90 d     | `UPDATE ... SET owner_wallet=NULL, wallet_purged_at=now()` (§2.4.1)                |
+| `intents` mirrors                            | terminal + 90 d     | `UPDATE ... SET outcome=NULL, side=NULL, expires_at=NULL, mirrors_purged_at=now()` |
+| `rfq_sessions`, `rfq_participants`, `quotes` | 1 y                 | `DELETE`                                                                           |
+| `routing_decisions.candidates_json`          | 1 y                 | `UPDATE ... SET candidates_json='[]'`                                              |
+| `executions.unsigned_tx_b64`                 | 90 d after terminal | `UPDATE ... SET unsigned_tx_b64=NULL, tx_state='PURGED', tx_purged_at=now()`       |
+| `executions.plan_json` (non-confirmed)       | 90 d after terminal | `UPDATE ... SET plan_json=NULL, plan_purged_at=now()`                              |
+| `executions.error_detail`                    | 30 d                | `UPDATE ... SET error_detail=NULL, error_purged_at=now()`                          |
+| `receipts`, `receipt_verifications`          | permanent           | **no statement**; append-only trigger (§2.14.2)                                    |
+| `domain_events`, `audit_events`              | 1 y                 | archive, then `DELETE`                                                             |
+| Backups                                      | ≤ 35 d              | managed-Postgres schedule                                                          |
 
 Every purge target is nullable **and** paired with an explicit `*_purged_at` column, so a purged
 row is distinguishable from one that was never populated. Without that pairing, an auditor cannot
 tell whether data was legitimately purged or silently lost.
 
-**Honest limitation:** the `intents` mirror purge requires `UPDATE` on an otherwise
-transition-only table, so it is a narrow exception to Layer 2 in §2.12 (the trigger permits
-non-state updates, and this update does not touch `state`).
+**Three properties this table did not have in revision 2:**
+
+1. **The commitment salt is a separate row in a separate table.** The `DELETE` in row 1 cannot
+   reach it (R3-02). Excluding a row from deletion was explicitly rejected: it would have retained
+   the ciphertext forever.
+2. **`plan_json` is a purge target.** Revision 2 declared it permanent-if-confirmed and 90 d
+   otherwise, but only `unsigned_tx_b64` had a statement. A never-submitted plan is exactly the
+   artifact that must not be retained (ADR-0006 §3.5.1), so the missing statement was the defect.
+3. **`owner_wallet` has a statement and a marker** (R3-04), so the claim in ADR-0006 §3.2 is now
+   implementable.
+
+**Honest limitation:** the `intents` mirror and wallet purges require `UPDATE` on an otherwise
+transition-only table, so they are a narrow exception to Layer 2 in §2.12 (the trigger permits
+non-state updates, and these updates do not touch `state`). The retention role's column-level
+`UPDATE` grants (§2.14.1) bound the exception to exactly the purgeable columns.
 
 ---
 
@@ -945,15 +1587,73 @@ two racing `build execution` calls for the same intent.
 
 ```
 $ node scripts/validate-schema.mjs
+$ node scripts/validate-schema.negtest.mjs
 ```
 
-The script extracts every `sql` block above and executes them in document order against PGlite,
-then asserts the invariants behaviourally. See `docs/24_TRACEABILITY_MATRIX.md` for the
-finding→document mapping and `TESTING_STATUS.md` for the recorded result.
+The first script extracts every `sql` block above and executes them in document order against
+PGlite, then asserts the invariants behaviourally. The second mutates a **copy** of this document to
+remove one guarantee at a time and asserts the validator fails each time — a gate never observed to
+fail is not evidence. Recorded results are in `TESTING_STATUS.md`; the finding→document mapping is
+`docs/24_TRACEABILITY_MATRIX.md`.
 
 **What this proves:** the DDL is valid Postgres, FKs resolve in order, the `CHECK`/unique
-constraints exist, and the sampled invariants behave as documented.
+constraints exist, and the asserted invariants behave as documented — including the Revision 3
+invariants. Each is cited below by the **exact assertion label the validator prints**, because a
+number in prose is unverifiable while a printed label can be matched against the command output:
+
+| Revision 3 invariant                                      | Assertion label (printed by `validate-schema.mjs`)                                                                                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Initial `BUILDING` row is storable (R3-03)                | `R3-03: initial BUILDING execution with tx_state='NOT_BUILT' (no tx yet)`                                                                                                                              |
+| A signed state cannot precede a built tx (R3-03)          | `R3-03: BUILDING -> AWAITING_TRADER_SIG while tx_state='NOT_BUILT'`                                                                                                                                    |
+| Exhaustive `(state, tx_state)` matrix, 24 cells (§2.10.2) | `R3-03: all 24 (state, tx_state) pairs match the documented matrix`                                                                                                                                    |
+| No purge of an unresolved artifact (R3-03)                | `R3-03: UNKNOWN execution's transaction can never be purged (artifact is evidence)`                                                                                                                    |
+| Purge moves tri-state and marker together (R3-03)         | `R3-03: transaction purged with tx_state and marker moved together`                                                                                                                                    |
+| **Salt survives the real retention job** (R3-02)          | `R3-02/04: after the real job — ciphertext gone, salt intact (32 B), wallet+mirrors purged, tx purged but signature kept, confirmed plan kept`                                                         |
+| Salt is byte-identical afterwards (R3-02)                 | `R3-02: the salt is byte-identical after the retention job ran`                                                                                                                                        |
+| The aged fixture was genuinely in scope (R3-02)           | `R3-02: the aged fixture is genuinely in the retention job's scope`                                                                                                                                    |
+| Permanent table is immutable (R3-02, check C)             | `R3-02: UPDATE on intent_commitments rejected (append-only trigger)` and the `DELETE` twin                                                                                                             |
+| Retention role has no privilege on permanent tables       | `R3-02: retention role has NO privilege on permanent tables, and cannot touch commitment/tx_signature`                                                                                                 |
+| Wallet purge and both half-purge states (R3-04)           | `R3-04: owner_wallet nulled without wallet_purged_at`, `R3-04: wallet_purged_at set while owner_wallet is still present`, `R3-04: purge removes only the wallet; owner_user_id and commitment survive` |
+| All 13 baseline combinations (§2.7.1) (R3-05)             | `R3-05: all 13 baseline_state/payload/reason combinations match §2.7.1`                                                                                                                                |
+| Receipts/verifications append-only (check C)              | `receipts UPDATE rejected (append-only trigger, not merely a grant)` and its `DELETE`/`receipt_verifications` twins                                                                                    |
 
 **What it does not prove:** that the design is correct, that the indexes perform, or that the
 transition table is complete. The transition table is separately exhaustively tested
 (`db/state-machine.test.ts`, §2.12 Layer 3).
+
+### 9.1 Negative controls added in revision 3
+
+The harness does not merely require a non-zero exit. **A mutant that fails because its DDL no longer
+parses would prove nothing** — it would show the document is brittle, not that the validator tests
+the invariant. So `validate-schema.negtest.mjs` additionally asserts, for every control, that the
+failure came from an `x`-prefixed **assertion** and not from a block-level parse error, and it prints
+the assertion that broke. This check found a genuine defect on its first run: N-09 was initially
+failing on a parse error because the mutation left a `tx_state` reference in the retention job. That
+is fixed, and N-09 now fails on the intended assertion.
+
+| #    | Guarantee removed                                                                                  | Assertion the harness observed breaking                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| N-09 | `tx_state` removed, reverting to `CHECK (unsigned_tx_b64 IS NOT NULL OR tx_purged_at IS NOT NULL)` | `R3-03: initial BUILDING execution with tx_state='NOT_BUILT' (no tx yet): REJECTED`                     |
+| N-10 | The `tx_state ⇄ unsigned_tx_b64` pairing `CHECK`s removed                                          | `R3-03: unsigned_tx_b64 nulled without tx_state='PURGED': SUCCEEDED but should have been rejected`      |
+| N-11 | `DELETE FROM intent_commitments` added to the retention job                                        | `R3-02: retention job failed -> intent_commitments is append-only: DELETE is not permitted`             |
+| N-12 | `receipts_append_only` trigger dropped                                                             | `receipts DELETE rejected (append-only trigger): SUCCEEDED but should have been rejected`               |
+| N-13 | The `wallet_purged_at` pairing `CHECK`s dropped                                                    | `R3-04: owner_wallet nulled without wallet_purged_at: SUCCEEDED but should have been rejected`          |
+| N-14 | The `baseline_state ⇄ payload` and `⇄ reason` pairing `CHECK`s dropped                             | `R3-05: baseline payload present but baseline_state='PENDING': SUCCEEDED but should have been rejected` |
+
+Note on N-11: the control trips **two** independent mechanisms at once — the append-only trigger
+rejects the injected `DELETE`, and the end-state assertion would also fail. That is the intended
+defence-in-depth (§2.14.1), not a defect: three mechanisms exist because permanent data is
+unrecoverable if any one of them fails.
+
+Each control is a real mutation of this document, applied to `.scratch/` and never to the tracked
+file.
+
+### 9.2 Accepted residuals — what is still not enforced
+
+| Residual                                                                 | Why it remains                                                                                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TRUNCATE` bypasses the append-only triggers                             | `TRUNCATE` fires no row-level trigger. Not defended in v1; the retention role has no `TRUNCATE` grant.                                           |
+| A superuser can `ALTER TABLE ... DISABLE TRIGGER`                        | Out of scope: superuser access is total compromise by definition (`09_TRUST_ASSUMPTIONS.md` T-12/T-16).                                          |
+| `intent_commitments` durability depends on backups for the ≤ 35 d window | A hard delete is not applicable (no delete path exists), but a **restore from backup** must include this table; `20_OPERATIONS.md` must list it. |
+| The retention job's schedule is not itself tested                        | The statements are tested; whether the scheduler fires is an operations concern (`ADR-0009`), tracked in `20_OPERATIONS.md`.                     |
+| Salt read authorization is enforced at the API layer, not the database   | Postgres has no row-level policy here; a database reader bypasses it. Disclosed in `ADR-0006` §3.2 (the operator can read everything).           |

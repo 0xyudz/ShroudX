@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md
 
-**Last updated:** 2026-12-05 (revision 2 — architecture-review response)
+**Last updated:** 2026-12-05 (revision 3 — cross-document consistency review response)
 **Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, validated,
 awaiting review**. P3/P4 — **not started**.
 **Overall gate:** `pnpm run verify` → **exit 0**
@@ -9,10 +9,21 @@ This file reports what is actually built and verified. Anything not verified is 
 `NOT VERIFIED` rather than assumed. Every claim below has a command, a test name, or an
 evidence script behind it.
 
-**Revision 2 changes:** the schema validator grew from 4 to 48 behavioural assertions, a negative
-control for it was added (`verify:schema:negtest`, 9/9), the config suite went 21 → 22 tests, and
-the review response added `docs/24_TRACEABILITY_MATRIX.md`, `docs/25_OPEN_QUESTIONS.md` and
-`docs/26_DECISION_LOG.md`. Counts below are from the revision-2 gate run, not from revision 1.
+**Revision 3 changes:** the schema validator grew from 48 to **79** behavioural assertions and from
+9 to **16** negative controls, the DDL from 17 to **22** `sql` blocks and 22 to **23** tables
+(`intent_commitments` added), and six cross-document findings (R3-01…R3-06) were corrected across
+twelve documents. **No application code was added.** There is still no routing, settlement, retention
+job, or API implementation — those remain blocked on review and on OQ-1. Counts below are from the
+revision-3 gate run, not from revision 2.
+
+**What revision 3 did not change: no phase moved, no ADR was approved, no open question was closed,
+and no evidence tier was promoted.** The schema layer is better tested; the system is not more
+built.
+
+**Revision 2 changes (retained for provenance):** the schema validator grew from 4 to 48 behavioural
+assertions, a negative control for it was added (`verify:schema:negtest`, 9/9), the config suite went
+21 → 22 tests, and the review response added `docs/24_TRACEABILITY_MATRIX.md`,
+`docs/25_OPEN_QUESTIONS.md` and `docs/26_DECISION_LOG.md`.
 
 ---
 
@@ -99,53 +110,114 @@ product can be configured to pin an AMM leg.
 
 ### 2.4 Gates
 
-| Gate                           | Command                          | Status      |
-| ------------------------------ | -------------------------------- | ----------- |
-| Dependency constraints         | `pnpm run verify:deps`           | ✅ exit 0   |
-| **Schema validation (P2)**     | `pnpm run verify:schema`         | ✅ **PASS** |
-| **Schema negative control**    | `pnpm run verify:schema:negtest` | ✅ **9/9**  |
-| Dependency audit               | `pnpm run verify:audit`          | ✅ exit 0   |
-| Format                         | `pnpm run format:check`          | ✅ exit 0   |
-| Lint (incl. import boundaries) | `pnpm run lint`                  | ✅ exit 0   |
-| Typecheck                      | `pnpm run typecheck`             | ✅ exit 0   |
-| Tests                          | `pnpm run test`                  | ✅ 22/22    |
-| Secret scan                    | `node scripts/scan-secrets.mjs`  | ✅ exit 0   |
-| Full gate                      | `pnpm run verify`                | ✅ exit 0   |
+| Gate                              | Command                          | Status                               |
+| --------------------------------- | -------------------------------- | ------------------------------------ |
+| Dependency constraints            | `pnpm run verify:deps`           | ✅ exit 0                            |
+| **Schema validation (P2)**        | `pnpm run verify:schema`         | ✅ **79/79**                         |
+| **Schema negative control**       | `pnpm run verify:schema:negtest` | ✅ **16/16**                         |
+| **Banned-claim gate**             | `pnpm run verify:claims`         | ✅ **147 baselined, 0 new, 0 stale** |
+| **Banned-claim negative control** | `pnpm run verify:claims:negtest` | ✅ **7/7**                           |
+| Dependency audit                  | `pnpm run verify:audit`          | ✅ exit 0                            |
+| Format                            | `pnpm run format:check`          | ✅ exit 0                            |
+| Lint (incl. import boundaries)    | `pnpm run lint`                  | ✅ exit 0                            |
+| Typecheck                         | `pnpm run typecheck`             | ✅ exit 0                            |
+| Tests                             | `pnpm run test`                  | ✅ 22/22                             |
+| Secret scan                       | `node scripts/scan-secrets.mjs`  | ✅ exit 0                            |
+| Full gate                         | `pnpm run verify`                | ✅ exit 0                            |
+
+#### 2.4.0 Banned-claim gate (`scripts/check-banned-claims.mjs`)
+
+Revision 3's own review process produced the finding this gate answers. The first pass corrected the
+twelve documents the six findings **named**; a second manual sweep then found **ten more** documents
+still asserting the same defects — one of them a Phase-0 evidence table marking a nonexistent SDK
+helper `✅ verified`, another a dependency policy granting a vendoring exception for a file that does
+not exist. Per-document fixes do not converge, so the unit of enforcement is the **phrase**.
+
+| Property               | Value                                                                                                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rules                  | **10** (`B-01`…`B-10`): salt location, receipt mutation, share floor, deleted knob, nonexistent helpers, unconditional AMM availability, AMM-in-every-trade, anonymity claims, plaintext denial, unverifiable-baseline claims |
+| Files scanned          | **42** markdown files                                                                                                                                                                                                         |
+| Hits                   | **147**, all baselined with a line-specific reason                                                                                                                                                                            |
+| New violations         | **0**                                                                                                                                                                                                                         |
+| Stale baseline entries | **0**                                                                                                                                                                                                                         |
+| Self-test              | **17/17** fixtures                                                                                                                                                                                                            |
+| Negative controls      | **7/7**, including a control-of-controls                                                                                                                                                                                      |
+
+```
+banned-claim gate: 42 files, 147 hits, 147 baselined, 0 new, 0 stale.
+PASS: no new withdrawn-claim occurrence, and no stale baseline entry.
+```
+
+**It is a ratchet, not a linter.** `scripts/banned-claims-baseline.json` records each occurrence a
+human reviewed as legitimate, keyed by `file | rule | SHA-256(normalized line)`, with a reason that is
+true of that specific line. The gate fails on a **new** occurrence (the ratchet only turns one way)
+and on a **stale** entry (the baseline cannot rot into permissions for text that no longer exists).
+`--update` preserves existing reasons, so regeneration cannot silently downgrade them.
+
+**Why not a smarter matcher.** The first version tried to infer from the line whether it _asserted_
+or merely _mentioned_ the claim, via an allow-token list. The self-test caught it passing
+`"the knob defaults to false"` — because `false` was an allow token. That is the dangerous direction:
+a claim that a deleted config key still exists would have shipped. Every added exception was a hole,
+so the approach was abandoned rather than tuned.
+
+**Whitespace is collapsed before hashing.** Prettier realigns markdown tables on every
+`pnpm run format`; keying on raw text made the gate fail on formatting-only churn (the first run after
+format produced 10 new + 10 stale, all padding), which is the fastest way to train a reviewer to run
+`--update` blind. Every word must still match, so a reworded line is still a new violation.
+
+**What it cannot do.** It cannot catch a **paraphrase** — "the AMM will always be there as a backstop"
+passes every rule — and it covers `*.md` only, so a withdrawn claim restated in a TS comment or a UI
+string is not caught. It is a spell-checker for known-bad phrasings, not a semantic proof of
+consistency. Both limits are recorded in the script header and in `TESTING_STATUS.md` §1.0.0 so the
+claim cannot drift from the mechanism.
 
 #### 2.4.1 Schema validation evidence (P2 review package)
 
 `scripts/validate-schema.mjs` extracts every ```sql block from `docs/13_DATABASE_DESIGN.md` and
 executes them **in document order** against PGlite (a real Postgres engine), then asserts the
-documented invariants **behaviourally** — 48 assertions, each tied to a review finding.
+documented invariants **behaviourally** — 79 assertions, each tied to a review finding.
 
 ```
 document: docs/13_DATABASE_DESIGN.md
-found 17 sql block(s)
-  block 1..17: OK
+found 22 sql block(s)
+  block 1..22: OK
 
-tables created (22):
-  audit_events, auth_nonces, domain_events, executions, intent_secrets, intents,
-  market_makers, market_state_snapshots, markets, mm_api_keys, notifications,
-  protocol_config, quotes, receipt_verifications, receipts, rfq_participants,
-  rfq_sessions, routing_decision_legs, routing_decisions, state_transitions,
-  users, wallet_links
+tables created (23):
+  audit_events, auth_nonces, domain_events, executions, intent_commitments, intent_secrets,
+  intents, market_makers, market_state_snapshots, markets, mm_api_keys, notifications,
+  protocol_config, quotes, receipt_verifications, receipts, rfq_participants, rfq_sessions,
+  routing_decision_legs, routing_decisions, state_transitions, users, wallet_links
 
-foreign keys (25)   check constraints (83)
-critical partial unique indexes (5)
-transition triggers (3): intents_state_guard, quotes_state_guard, executions_state_guard
+foreign keys (23)   check constraints (99)
+partial unique indexes (7)
+transition triggers (6):
+  intents: intents_state_guard
+  intent_commitments: intent_commitments_append_only
+  quotes: quotes_state_guard
+  executions: executions_state_guard
+  receipts: receipts_append_only
+  receipt_verifications: receipt_verifications_append_only
 
 --- invariant behaviour ---
-48 passed, 0 failed
+79 passed, 0 failed
 PASS: P2 schema applies and its invariants behave as documented.
 ```
 
-**Exit code is trustworthy.** The script sets `process.exitCode` after `await db.close()` instead
-of calling `process.exit()`: PGlite's WASM runtime holds live libuv async handles, and forcing exit
-during teardown trips `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c,
-line 94` on Windows, which masks a passing run as exit code `0xC0000409`. Verified: a passing run
-returns `EXITCODE=0`, and every negative control returns `1`.
+**Exit code is trustworthy — and this was a real defect, found and fixed during revision 3.** The
+script sets `process.exitCode` after `await db.close()` instead of calling `process.exit()`: PGlite's
+WASM runtime holds live libuv async handles, and forcing exit during teardown trips
+`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c, line 94` on Windows,
+which masks a passing run as exit code `0xC0000409`.
 
-This validator found **five real defects** across both revisions — each one would have shipped:
+That rule covered the _early-exit_ path but not an exception thrown **out of** `runAssertions()`.
+Negative control N-09 exposes it: the mutant removes `tx_state`, so the aged-retention fixture's
+`INSERT` (which names `tx_state`) threw, the throw escaped into teardown, and the process died with
+`0xC0000409` — which the harness read as a passing non-zero exit. A crash was being scored as a
+detected invariant. `runAssertions()` is now wrapped: an escaped exception is reported in the
+assertion channel (`x validator aborted before completing its assertions: ...`) and sets
+`exitCode = 1`. N-09 now exits `1` and names the assertion it broke.
+
+This validator found **seven real defects** across three revisions — each one would have shipped:
 
 1. **DDL was not in dependency order** (revision 1). `rfq_participants` referenced
    `market_makers` before it existed.
@@ -163,6 +235,18 @@ This validator found **five real defects** across both revisions — each one wo
 5. **Zero-row `UPDATE`s reported as passes.** An `UPDATE` matching no rows "succeeds" in Postgres,
    so a typo'd fixture id could masquerade as a satisfied invariant. Every mutating assertion now
    proves its target row exists first.
+6. **The `tx_state` constraint was a deny-list** (revision 3). Written as "signed states may not be
+   `NOT_BUILT`", it left `EXPIRED` + `NOT_BUILT` permitted — a pair with no meaning. Found by
+   enumerating all 24 `(state, tx_state)` pairs rather than testing the ones that came to mind;
+   rewritten as an allow-list.
+7. **A negative control scored a crash as a pass** (revision 3, above). The harness's own
+   wrong-reason detection could not see it, because the exit code was non-zero for the wrong reason.
+
+**What the validator does not prove.** That the design is right; that the indexes perform at scale;
+that the transition table is complete (`db/state-machine.test.ts` is specified and unwritten); real
+concurrency (PGlite is single-connection — TD-1, P2-Q3); or that the **application** issues these
+statements. It executes the retention job _as written in the document_, against a synthetic fixture.
+It cannot prove a scheduler runs it, or that it reaches backups and replicas.
 
 #### 2.4.2 Schema negative control (`scripts/validate-schema.negtest.mjs`)
 
@@ -171,18 +255,30 @@ of the schema document in `.scratch/schema-negtest/mutant.md` — the tracked do
 written, so a crash cannot corrupt it — removing exactly one review-mandated guarantee per case:
 
 ```
-PASS  drop executions_one_unresolved_per_intent       exit=1 (want non-zero)
-PASS  drop the intent transition trigger              exit=1 (want non-zero)
-PASS  drop the receipt at-least-one-leg CHECKs        exit=1 (want non-zero)
-PASS  drop UNIQUE(rfq_id, mm_id, version)             exit=1 (want non-zero)
-PASS  drop routing_decisions_one_live                 exit=1 (want non-zero)
+PASS  drop executions_one_unresolved_per_intent      exit=1 (want non-zero)
+PASS  drop the intent transition trigger             exit=1 (want non-zero)
+PASS  drop the receipt at-least-one-leg CHECKs       exit=1 (want non-zero)
+PASS  drop UNIQUE(rfq_id, mm_id, version)            exit=1 (want non-zero)
+PASS  drop routing_decisions_one_live                exit=1 (want non-zero)
 PASS  make intent mirrors NOT NULL (retention breaks) exit=1 (want non-zero)
-PASS  allow UNKNOWN -> BUILDING retry                 exit=1 (want non-zero)
-PASS  drop UNIQUE(idempotency_key)                    exit=1 (want non-zero)
-PASS  unmutated schema still passes                   exit=0 (want 0)
+PASS  allow UNKNOWN -> BUILDING retry                exit=1 (want non-zero)
+PASS  drop UNIQUE(idempotency_key)                   exit=1 (want non-zero)
+PASS  N-09 revert to nullable tx + NOT NULL-or-purged CHECK exit=1 (want non-zero)
+PASS  N-10 drop the tx_state <-> unsigned_tx_b64 pairing CHECKs exit=1 (want non-zero)
+PASS  N-11 add DELETE FROM intent_commitments to the retention job exit=1 (want non-zero)
+PASS  N-12 drop the receipts append-only trigger     exit=1 (want non-zero)
+PASS  N-13 drop the owner_wallet purge pairing CHECKs exit=1 (want non-zero)
+PASS  N-14 drop the baseline_state payload/reason pairing exit=1 (want non-zero)
+PASS  unmutated schema still passes                  exit=0 (want 0)
 
-PASS: 9/9 schema negative controls behaved correctly.
+PASS: 16/16 schema negative controls behaved correctly.
 ```
+
+Each case also prints **which assertion broke**, and the harness rejects a parse failure as a pass
+reason. "Exited non-zero" is not accepted as evidence, because a mutant that merely breaks the DDL's
+syntax would satisfy that without testing anything. N-09 and N-11 required a _consistent_ multi-line
+revert rather than one deleted line, since the guarantee they target is referenced in more than one
+place.
 
 Control 3 originally failed for an instructive reason: the "at least one leg" invariant is enforced
 by **two** `CHECK`s (a leg must consume input and produce output), so removing one was masked by
@@ -233,9 +329,27 @@ not yet run on GitHub because **no remote is configured** — that is the only r
 
 What _has_ been proven is stronger than "the workflow file parses": the exact CI command
 sequence was executed against a **fresh clone** of the repository, on a clean install, and passed —
-twice for revision 1, and twice more as revision 2 was corrected.
+twice for revision 1, twice more as revision 2 was corrected, and once more for revision 3 (recorded
+below).
 
-The first **revision-2** clone run (commit `106f9e1`, 71 tracked files, empty install cache):
+**Revision 3 working-tree gate** (`pnpm run verify`, run after the last document edit):
+
+```
+found 22 sql block(s)                 -> block 1..22: OK
+tables created (23)   foreign keys (23)   check constraints (99)
+partial unique indexes (7)   transition triggers (6)
+79 passed, 0 failed
+PASS: P2 schema applies and its invariants behave as documented.
+PASS: 16/16 schema negative controls behaved correctly.
+dependency-audit: OK    critical=0  high=1 (all allowlisted)  moderate=0  low=0
+All matched files use Prettier code style!
+Tests  22 passed (22)
+exit 0
+```
+
+**Revision-2 fresh-clone run** (commit `106f9e1`, 71 tracked files, empty install cache) — retained
+as provenance, and deliberately _not_ rewritten with revision-3 numbers, because it is a record of
+what that tree printed:
 
 ```
 git clone <repo> %TEMP%\shroudx-rev2-clone
@@ -257,13 +371,13 @@ pnpm run verify                     -> exit 0
    Tests  22 passed (22)
 ```
 
-Every count quoted elsewhere in these documents is the number printed by **that** run, not by the
+Every count quoted elsewhere in these documents is the number printed by a real run, not by the
 working tree.
 
-The **final** clone run, after the second review pass corrected the evidence-tier defect and the
-overstated compiled-coverage claims, repeated the same sequence and printed identical counts —
-`48 passed, 0 failed`, `9/9` controls, `22 passed (22)`, `exit 0`. Both runs are real; the second is
-the one that matches the tree being presented for review.
+**Why the revision-2 block was not edited to match revision 3.** A run record that gets rewritten
+whenever the numbers change is not a record. The revision-2 counts are what that tree printed; the
+revision-3 counts are stated separately above. A reader can tell which tree each set belongs to,
+which would be impossible if the older block were silently updated.
 
 **On citing a commit hash here.** These documents deliberately do **not** pin the final run to a
 hash. A commit that records "verified at `<hash>`" changes the tree and therefore changes the hash,
@@ -315,21 +429,31 @@ proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
 
 ## 4. Known gaps and blockers
 
-| #   | Gap                                                 | Impact                                                                                                | Blocked on                                                                      |
-| --- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                                                     | Reviewer sign-off on instruction sequence, token flow, test plan                |
-| B2  | **ADR-0008 not approved**                           | No router code may be written                                                                         | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages |
-| B3  | **P2 DB not approved**                              | No schema, no migrations                                                                              | Reviewer sign-off on the DDL (validated: `verify:schema` 48/48, `negtest` 9/9)  |
-| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, `main` committed; **revision-2 clean-room clone passes `pnpm run verify`** (exit 0) | Remote + first GitHub Actions run                                               |
-| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically                                           | Manual faucet claim (TD-11)                                                     |
-| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                                                 | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                  |
-| B7  | **No exact AMM quote primitive** (OQ-1)             | The AMM leg, the baseline (C1) and the split optimizer cannot be priced                               | OQ-1 decision: integer port, simulation quote, or conservative bound            |
-| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)          | "We beat the AMM" is internally consistent only, not independently checkable                          | OQ-1 first, then populate evidence + commit its hash in the memo                |
+| #   | Gap                                                 | Impact                                                                                                | Blocked on                                                                       |
+| --- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                                                     | Reviewer sign-off on instruction sequence, token flow, test plan                 |
+| B2  | **ADR-0008 not approved**                           | No router code may be written                                                                         | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages  |
+| B3  | **P2 DB not approved**                              | No schema, no migrations                                                                              | Reviewer sign-off on the DDL (validated: `verify:schema` 79/79, `negtest` 16/16) |
+| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, `main` committed; **revision-2 clean-room clone passes `pnpm run verify`** (exit 0) | Remote + first GitHub Actions run                                                |
+| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically                                           | Manual faucet claim (TD-11)                                                      |
+| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                                                 | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                   |
+| B7  | **No exact AMM quote primitive** (OQ-1)             | The AMM leg, the baseline (C1) and the split optimizer cannot be priced                               | OQ-1 decision: integer port, simulation quote, or conservative bound             |
+| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)          | "We beat the AMM" is internally consistent only, not independently checkable                          | OQ-1 first, then populate evidence + commit its hash in the memo                 |
+| B9  | **No application tests for R3 invariants**          | The schema refuses invalid states; nothing proves the application never attempts them                 | Tests 15–22 (`08_PRIVACY_MODEL.md` §9) are specified and unwritten               |
+| B10 | **The retention job is not implemented**            | The SQL is proven against the DDL; no scheduler, no TypeScript job, no effect on backups/replicas     | P2 approval, then a job with its own tests (`22_P2_REVIEW_PACKAGE.md` §3.6.4)    |
 
 **B2 was corrected in revision 2.** The previous wording said the reviewer must sign off on
 "`REQUIRE_AMM_LEG` retention". That knob is now **deleted** (ADR-0008 §7.1), not retained — it was
 a minimum-AMM floor with extra steps, and a configuration state the product must never enter. The
 sign-off is on the quote fill contract and the four-stage freshness model instead.
+
+**B7 is worse than it reads, and revision 3 made that explicit.** With OQ-1 open, no AMM baseline can
+be computed, so `rfq_sessions.baseline_state` can never reach `AVAILABLE`, so the router produces no
+candidate at all — **including MM-only**, because C2 requires the MM to beat a baseline that does not
+exist. An intent can be **accepted** but not **routed**. The product therefore has no working trade
+path today, and no document claims otherwise (`ADR-0004` §13.1, `ADR-0008` §2.1.1,
+`25_OPEN_QUESTIONS.md` OQ-1). This is fail-closed behaviour, not a temporary outage, and the UI must
+not promise an AMM fallback for a market that is not executable.
 
 ---
 
@@ -339,9 +463,23 @@ sign-off is on the quote fill contract and the four-stage freshness model instea
 - **No claim that amounts are never persisted in plaintext.** They are persisted from RFQ open
   onward in five places (`ADR-0006` §3, `11_SYSTEM_ARCHITECTURE.md` §7.1). The AEAD envelope
   protects `intent_secrets` only.
+- **No claim that a participating market maker learns nothing.** A participating MM receives the
+  market, direction and **RFQ size** — it cannot price a trade without the size. Only
+  _non-participating_ MMs are blind. It does not receive other MMs' quote terms, the trader's wallet,
+  or the floor (`ADR-0006` §2.3.1, `08_PRIVACY_MODEL.md` §8.2).
+- **No claim that ShroudX protects information from its own backend operator.** The operator can read
+  plaintext amounts from RFQ open onward and can read the commitment salt. Privacy is from other
+  traders, non-participating MMs and on-chain observers — not from the service itself
+  (`ADR-0006` §2.4, `09_TRUST_ASSUMPTIONS.md` §5).
+- **No claim that `owner_wallet` purge is anonymisation.** It removes the intent→wallet join only;
+  `wallet_links.address`, `owner_user_id` and `auth_nonces.wallet` survive (`ADR-0006` §3.2.1).
 - No claim that the AMM is in every settlement transaction. With no share floor, an MM can take
   100% of an intent if it beats the AMM (`ADR-0008` §2). The AMM is the mandatory **pricing
   baseline** (C1), not a mandatory execution leg.
+- **No claim that the AMM is available.** AMM eligibility has eight prerequisites
+  (`13_DATABASE_DESIGN.md` §2.7.2) and **E7 — an exact quote primitive — is not satisfied today**, so
+  AMM-only is unselectable for every market. Availability is conditional, never asserted
+  (`ADR-0008` §2.1, `ADR-0004` §4).
 - **No claim that the AMM baseline is independently verifiable on-chain.** A third party cannot
   recompute it from a receipt; `amm_baseline_evidence` is NULL in v1 (OQ-7).
 - No claim that the router is "provably optimal". The claim was withdrawn (`ADR-0008` §5.2); it is

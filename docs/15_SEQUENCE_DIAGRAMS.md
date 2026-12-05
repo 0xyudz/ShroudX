@@ -1,6 +1,12 @@
 # SEQUENCE_DIAGRAMS.md — Phase 2
 
-Status: **COMPLETE**
+Status: **COMPLETE — revised 3, unapproved**
+
+**Revision 3 changes.** §4 no longer shows the receipt being updated; verification **appends** to
+`receipt_verifications`, because `receipts` is append-only by trigger. §5's baseline step no longer
+names the nonexistent `quoteSwap()`/`marketState()` helpers and states that the exact quote is
+unimplemented (OQ-1), so **step 1 currently always fails and no candidate is generated**. Diagrams
+describe intended behaviour; none of this code exists.
 
 ---
 
@@ -40,7 +46,7 @@ Trader        API/domain        crypto        predict-adapter       MM agent(s)
   │               │ liquidity ok, minOut reachable    │                  │
   │               │                │                 │                  │
   │               │ AMM baseline quote (rescaled)     │                  │
-  │               │──────────────────────────────────►│ quoteSwap()      │
+  │               │──────────────────────────────────►│ exactAmmQuote()  │
   │               │◄──────────── AmmQuote ────────────│                  │
   │               │                │                 │                  │
   │               │ encrypt terms  │                 │                  │
@@ -48,7 +54,7 @@ Trader        API/domain        crypto        predict-adapter       MM agent(s)
   │               │◄── ciphertext ─│                 │                  │
   │               │ persist intent(RFQ_OPEN) + rfq + participants         │
   │               │                │                 │                  │
-  │               │ broadcast MmRfqView (no wallet, no minOut) ──────────►│
+  │               │ broadcast MmRfqView: market, dir, RFQ SIZE ──────────►│
   │◄── 201 intent │                │                 │                  │
   │               │                │                 │   sign quote     │
   │               │◄───────── POST /mm/rfqs/:id/quotes (signed) ─────────│
@@ -58,7 +64,7 @@ Trader        API/domain        crypto        predict-adapter       MM agent(s)
   │               │                │                 │                  │
   │               │ on RFQ close (timer or all-responded):               │
   │               │ route → build ExecutionPlan (ADR-0008)               │
-  │               │   baseline = quoteSwap(full N)  [mandatory]          │
+  │               │   baseline = exactAmmQuote(full N) [mandatory, OQ-1]│
   │               │   enumerate AMM-only / MM-only / AMM+MM split        │
   │               │   filter, then maximise total out (no share floor)   │
   │               │ persist routing decision + intent(QUOTE_SELECTED)    │
@@ -116,7 +122,7 @@ partial fill across legs, ever.
 API/domain          DB             Solana
    │                 │                │
    │ execution CONFIRMED (single tx) │
-   │────────────────►│ insert receipt (UNVERIFIED) + intent SETTLED + event
+   │────────────────►│ insert receipt (immutable) + intent SETTLED + event
    │                 │                │
    │ verify request  │                │
    │─────────────────────────────────►│ getTransaction(sig)
@@ -128,30 +134,46 @@ API/domain          DB             Solana
    │  • MM SPL transfer present        │
    │  • trader + MM signatures present │
    │  • confirmation status finalized  │
-   │────────────────►│ update verification_status + evidence
-   │                 │ (no UPDATE of receipt terms — append-only)
+   │────────────────►│ APPEND receipt_verifications (seq = max+1)
+   │                 │ (no UPDATE of the receipt row — append-only trigger)
 ```
 
 A DB row alone is **never** presented as proof. `GET /receipts/:id/verify` re-derives
 everything from chain data and fails closed.
 
+**Revision 3 correction (Check C).** This diagram previously showed the receipt inserted as
+`UNVERIFIED` and then `update verification_status + evidence` — an `UPDATE` to the receipt row. That
+is impossible now: `receipts` is append-only, enforced by a `reject_mutation()` `BEFORE UPDATE OR
+DELETE` trigger, and verification state is _derived_ from the latest `receipt_verifications` row
+(`13_DATABASE_DESIGN.md` §2.11). The old diagram described the exact contradiction that table
+resolves: a row cannot be both append-only and carry a mutable status field.
+
 ## 5. Routing algorithm (deterministic — the spec the tests encode)
 
 Supersedes the earlier ranking algorithm, which enforced an AMM share floor. See `ADR-0008`.
+
+**Revision 3 correction (R3-05/R3-06).** Step 1 below previously read
+`quoteSwap(marketState(), full N)`. **Neither helper exists** in `@pm-amm/sdk` 0.2.0 — there is only
+`estimateSwapOutput`, typed `number` and documented "client-side, for preview" — and substituting it
+would produce a baseline that can be wrong by more than the trader's slippage tolerance. The exact
+quote is an unimplemented contract (OQ-1), and because it is missing, **step 1 currently always
+fails**, so no candidate is generated. The pseudo-code is a specification of intent, not a
+description of running behaviour.
 
 ```
 INPUT: intent I (input token, amount N, minOut M), verified quotes Q[], live market state
 OUTPUT: RoutingDecision { candidates[], chosenPlan, objectiveValue, rejections[] }
 
 1. BASELINE (mandatory):
-     B = quoteSwap(marketState(), full N)     // curve-rescaled; NEVER stored reserves
+     B = exactAmmQuote(snapshot, full N)      // curve-rescaled; NEVER stored reserves
+     // exactAmmQuote is NOT implemented. OQ-1. estimateSwapOutput is NOT a substitute.
      if B unavailable or stale -> reject intent (AMM_BASELINE_REQUIRED)
 
 2. ENUMERATE candidates (exhaustive over the enumerated set):
      AMM_ONLY  = { amm: B }
      for each q in Q:
        if q.inAmountRaw >= N   -> MM_ONLY(q) = { mm: q }
-       if 0 < q.maxSize < N    -> SPLIT(q)   = { mm: q(x), amm: quoteSwap(N - x) }
+       if 0 < q.maxSize < N    -> SPLIT(q)   = { mm: q(x), amm: exactAmmQuote(N - x) }
                                  where x is solved on the real curve (ADR-0008 4.3)
 
 3. FILTER each candidate; record a typed rejection reason for every drop:

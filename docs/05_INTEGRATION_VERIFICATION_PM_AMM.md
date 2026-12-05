@@ -1,8 +1,15 @@
 # INTEGRATION_VERIFICATION_PM_AMM.md
 
-Status: **COMPLETE**
+Status: **COMPLETE — amended in revision 3**
 Purpose: satisfy §2.4 (documentation-first) — every external fact SHROUDX relies on, the
 source it came from, and whether it was _verified_ or remains _unverified_.
+
+**Revision 3 amendment (R3-05).** §2.3 previously marked `quoteSwap`, `minOutput` and
+`marketState` as ✅ verified from a vendored `helpers/pm-amm-helpers.ts`. **That file does not exist
+in `@pm-amm/sdk` 0.2.0.** Three rows were corrected to ❌ and a new §2.3.1 records the package
+enumeration that establishes it. The rest of this document is unchanged — every remaining ✅ is
+backed by Rust source, the IDL, the `.d.ts`, or a direct chain query. Integration decision 2
+("vendor the official quote helper verbatim") is **withdrawn**: there is nothing to vendor.
 
 Legend: ✅ verified from primary source · ⚠️ verified but ambiguous/inconsistent ·
 ❌ unverified — must not be relied upon · 🔬 verified by direct on-chain query
@@ -20,7 +27,8 @@ When sources conflict, SHROUDX resolves in this order:
 5. **`doc/api-reference.md`** — prose reference (hints).
 6. **`llms.txt` / `hackathon.md`** — agent-oriented summaries (hints only).
 
-> Rationale: `hackathon.md` §6 explicitly warns that `estimateSwapOutput` is fee-unaware and
+| `estimateSwapOutput` is fee-unaware, `number`-typed, and covers buys only | `dist/math.d.ts`; `hackathon.md` | ⚠️ must NOT be used for settlement quotes |
+
 > that reserves must be rescaled — yet its own quickstart script does not rescale. Prose is
 > not a contract. **Types and IDL are.**
 
@@ -62,12 +70,11 @@ When sources conflict, SHROUDX resolves in this order:
 
 | Fact                                                                                        | Source                                                   | Status                                                   |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
-| Stored reserves date from `lastAccrualTs`; every swap accrues first                         | `marketState()` helper header; `accrual.rs`              | ✅                                                       |
-| Quoting stored reserves over-promises by 15–80% on idle markets → `SlippageExceeded (6007)` | helper header; `hackathon.md` §6                         | ✅                                                       |
-| Exact quote in all 6 directions incl. fee: use the official helper `quoteSwap`              | `helpers/pm-amm-helpers.ts` (vendored, 154 lines)        | ✅                                                       |
-| `minOutput(quote, slippageBps = 100)` = 1% default                                          | same file                                                | ✅                                                       |
-| Buy: fee off the input; Sell: fee off the curve output; YES↔NO free                         | `quoteSwap` body                                         | ✅                                                       |
-| `estimateSwapOutput` is fee-unaware and covers buys only                                    | helper header; `hackathon.md`                            | ⚠️ must NOT be used for settlement quotes                |
+| Stored reserves date from `lastAccrualTs`; every swap accrues first                         | `accrual.rs`; `hackathon.md` §6                          | ✅                                                       |
+| Quoting stored reserves over-promises by 15–80% on idle markets → `SlippageExceeded (6007)` | `accrual.rs`; `hackathon.md` §6                          | ✅                                                       |
+| **Exact quote in all 6 directions incl. fee**                                               | **no such primitive is shipped**                         | ❌ **does not exist — see §2.3.1**                       |
+| Buy: fee off the input; Sell: fee off the curve output; YES↔NO free                         | `swap.rs`; `SWAP_FEE_BPS = 200` in `.d.ts`               | ✅                                                       |
+| `estimateSwapOutput` is fee-unaware, `number`-typed, and covers buys only                   | `dist/math.d.ts`; `hackathon.md`                         | ⚠️ must NOT be used for settlement quotes                |
 | `swap` needs both YES and NO ATAs in every direction (else 3012)                            | `hackathon.md` §6; api-reference                         | ✅                                                       |
 | Solvency guard: post-trade `vault ≥ max(yes_supply+reserve_yes, no_supply+reserve_no)`      | api-reference §1; `swap.rs`                              | ✅                                                       |
 | `claim_winnings` pays 1 USDC per winning token; `amount` arg ignored                        | api-reference §3.1; `claim_winnings.rs`                  | ✅                                                       |
@@ -80,6 +87,42 @@ When sources conflict, SHROUDX resolves in this order:
 | Protocol DAO fee sink is a hardcoded constant                                               | `swap.rs` `PROTOCOL_DAO = 4qXyczAr…8QEph`                | ✅ Config asserts this account                           |
 | Memo v4 program `Memo4c2p…3oAH` is executable and current; `MemoSq4gq…` is legacy v1        | `solana-program/memo`; live `getAccountInfo`             | ✅ Both live; use v4                                     |
 | Devnet RPC `requestAirdrop` is closed (HTTP 410)                                            | Live call, 2026-12-05                                    | ✅ TD-11                                                 |
+
+#### 2.3.1 Correction (revision 3, R3-05) — there is no `quoteSwap`/`marketState` helper
+
+This table previously listed `quoteSwap`, `minOutput` and `marketState` as facts **verified from
+`helpers/pm-amm-helpers.ts` (vendored, 154 lines)** with status ✅. **That file is not part of
+`@pm-amm/sdk` 0.2.0.** The correction matters because those ✅ marks were _evidence claims_, not
+prose: a reviewer relying on them would conclude SHROUDX already had an exact, fee-aware,
+accrual-correct quote primitive. It does not, and no document may cite one.
+
+What was actually verified by enumerating the installed package
+(`node_modules/.pnpm/@pm-amm+sdk@0.2.0_*/node_modules/@pm-amm/sdk`) and grepping `dist/`:
+
+| Check                             | Result                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| Files shipped                     | `llms.txt`, `README.md`, `package.json`, `dist/*`, `src/idl/pm_amm.json` |
+| `grep "quoteSwap" dist/`          | **0 hits**                                                               |
+| `grep "marketState" dist/`        | **0 hits**                                                               |
+| `grep "estimateSwapOutput" dist/` | hits in `math.js`, `math.d.ts`, `index.js`, `chunk-*.js`                 |
+| `estimateSwapOutput` signature    | `(reserveYes, reserveNo, lEff, amountIn, side) => number`                |
+| Its own source comment            | "Client-side pm-AMM math (float64, for display / off-chain preview)"     |
+
+Consequences, stated plainly:
+
+1. **The fee model, the accrual rescaling and the six-direction quote are specifications SHROUDX
+   must implement or obtain — not facts it may cite.** `swap.rs` and `accrual.rs` remain the
+   authoritative source for the semantics; the _helper that packaged them_ does not exist.
+2. **`estimateSwapOutput` cannot stand in.** It returns IEEE-754 `number` (not exact integer
+   `u64`), does not model `lastAccrualTs` accrual (the 15–80% error in the row above), and is not
+   fee-aware. Substituting it would produce a baseline wrong by more than the trader's slippage
+   tolerance — a fail-open in the one number the product's pricing claim rests on.
+3. **Resolving this is OQ-1** (integer port of `accrual.rs`/`pm_math.rs`, a
+   `simulateTransaction`-based quote, or a conservative bound — undecided). It blocks the AMM
+   baseline (C1) and therefore **every route, including MM-only** (`ADR-0008` §2.1.1).
+
+The ✅ rows that remain above are unchanged because each is backed by Rust source, the IDL, the
+`.d.ts`, or a direct chain query — none of them depended on the missing helper.
 
 ### 2.4 SDK packaging
 
@@ -108,9 +151,13 @@ When sources conflict, SHROUDX resolves in this order:
    two-signer transaction (trader + MM) with ATA setup and a memo commitment.
    `send.swap` signs and sends a single-instruction tx with the provider wallet — it cannot
    express this. → `adr/ADR-0004`
-2. **Vendor the official quote helper verbatim** into `packages/predict-adapter/src/quote/`
-   with attribution, plus a golden-file test against live devnet markets.
-3. **Never use `estimateSwapOutput`** in any path that produces `minOutput`.
+2. ~~**Vendor the official quote helper verbatim** into `packages/predict-adapter/src/quote/`
+   with attribution, plus a golden-file test against live devnet markets.~~
+   **WITHDRAWN (revision 3, R3-05):** there is no official quote helper to vendor (§2.3.1). The
+   exact-quote primitive must be _built_ — integer port of `accrual.rs`/`pm_math.rs`, a
+   `simulateTransaction`-based quote, or a conservative bound. Undecided; **OQ-1**.
+3. **Never use `estimateSwapOutput`** in any path that produces `minOutput`. It is `number`-typed
+   and accrual-unaware, so it can be wrong by more than the trader's slippage tolerance.
 4. **All amounts branded** (`RawAmount` / `HumanAmount`) at the adapter boundary.
 5. **Read markets batched** via `fetchMarkets(client, pdas)` (one RPC call), never
    one-call-per-market.

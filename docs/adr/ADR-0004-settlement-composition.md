@@ -1,16 +1,23 @@
-# ADR-0004 (REVISED 2) — Settlement composition across four directions and three execution modes
+# ADR-0004 (REVISED 3) — Settlement composition across four directions and three execution modes
 
 **Status:** **NOT APPROVED — pending review.** This revision responds to the architecture review.
 **Date:** 2026-12-05
-**Supersedes:** ADR-0004 (original) and ADR-0004 (revision 1).
+**Supersedes:** ADR-0004 (original), (revision 1) and (revision 2).
 
 **Retained from revision 1 (verified, not reopened):** `pm_amm::swap` requires the trader's **own**
 token accounts, and a market maker cannot fund another user's swap. Falsified against the shipped
 program — see §1.
 
-**Corrected in this revision:** the previous draft claimed quoting used "vendored official
+**Corrected in revision 2:** the previous draft claimed quoting used "vendored official
 `marketState()`/`quoteSwap()` helpers". **No such helper exists in `@pm-amm/sdk` 0.2.0.** This
 is a material correction and it changes the quoting design — see §11.
+
+**Corrections in revision 3:**
+
+| #         | Finding                                                                                                                                                                              | Where    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **R3-05** | §6.3 labelled C-A "Exact. Complete on-chain protection" while §11 says `E_amm` cannot be computed. Both cannot hold; the table now states the rows are unreachable until OQ-1 closes | §6.3     |
+| **R3-06** | §4 C-A was described as "the default and **always-available** path". It is not: AMM eligibility has eight prerequisites and **E7 (exact quote) fails today**                         | §4 (C-A) |
 
 ---
 
@@ -106,7 +113,11 @@ in D2/D4. The router must never compute `min_output` from a gross figure.
 
 ### C-A — AMM-only
 
-The trader alone. **This is the default and always-available path** (ADR-0008 C3).
+The trader alone. **This is the default path, and it is available only when every AMM eligibility
+prerequisite E1–E8 holds** (`13_DATABASE_DESIGN.md` §2.7.2, the canonical list). It is **not**
+unconditionally available: today **E7 fails**, because no exact quote primitive exists (OQ-1), so
+C-A cannot be _quoted_ and therefore cannot be selected. The unconditional "always-available" claim
+in revision 2 was wrong and is withdrawn (R3-06).
 
 | #   | Instruction                                                  | Program       | Signer(s)       | Notes                            |
 | --- | ------------------------------------------------------------ | ------------- | --------------- | -------------------------------- |
@@ -117,6 +128,26 @@ The trader alone. **This is the default and always-available path** (ADR-0008 C3
 | 5   | `memo` (commitment ‖ rfq_id)                                 | Memo v4       | —               | Binds receipt to intent          |
 
 **Signers: 1 (trader). Fee payer: trader.**
+
+**Prerequisites that make C-A executable** — all eight are checked before a C-A candidate may enter
+the candidate set. **Their canonical statement is `13_DATABASE_DESIGN.md` §2.7.2 (E1–E8); that table
+governs if this summary ever diverges from it.**
+
+| #   | Prerequisite                                                                      | Failure code                  | Status today                              |
+| --- | --------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------- |
+| E1  | Market exists, unresolved, `end_ts` at least `min_time_to_expiry_s` away          | `MARKET_NOT_EXECUTABLE`       | checkable from chain                      |
+| E2  | `market.l_zero > 0` and reserves non-zero (program liquidity guard)               | `AMM_INSUFFICIENT_LIQUIDITY`  | checkable from chain                      |
+| E3  | `dao_usdc` ATA exists on-chain                                                    | `MARKET_DAO_ATA_MISSING`      | checkable from chain                      |
+| E4  | `creator_usdc` ATA exists on-chain (F-15: missing → `AccountNotInitialized 3012`) | `MARKET_CREATOR_ATA_MISSING`  | checkable from chain                      |
+| E5  | Trader can create **both** YES and NO ATAs (~0.00204 SOL rent each)               | `INSUFFICIENT_TRADER_BALANCE` | checkable from balance                    |
+| E6  | A `market_state_snapshots` row exists at the baseline slot                        | `MARKET_STATE_UNAVAILABLE`    | checkable                                 |
+| E7  | **An exact, fee- and accrual-correct quote can be computed**                      | `AMM_BASELINE_REQUIRED`       | **NOT SATISFIED** — no exact quote (OQ-1) |
+| E8  | Program-data hash matches the configured expected hash                            | `PROGRAM_HASH_MISMATCH`       | checkable via `verifyProgramDataHash()`   |
+
+**Because E7 fails, C-A is currently unselectable.** The router must not fall back to an approximate
+quote, and must not present `estimateSwapOutput` as an exact one (R3-05). An intent can still be
+**accepted** — acceptance is a commitment to try, not a promise to route — but routing fails closed
+with `AMM_BASELINE_REQUIRED` (§13.1, OQ-1).
 
 ### C-B — MM-only
 
@@ -253,6 +284,23 @@ AMM leg could execute at an arbitrarily bad price while still technically satisf
 | C-A AMM-only | `min_out_raw`          | Exact. Complete on-chain protection.                           |
 | C-C split    | §6.1 formula           | Both mechanisms active.                                        |
 | C-B MM-only  | _(no AMM instruction)_ | **See §6.4 — this is the weakest path and must be disclosed.** |
+
+**R3-05 caveat on every row above.** The formula in §6.1 and the "exact" label in the C-A row both
+require a value for `E_amm` — the AMM's **expected net output**. Today **there is no way to compute
+it exactly** (§11, OQ-1): the SDK exposes only `estimateSwapOutput`, which is `number`-typed,
+documented as client-side preview, and does not model the stored-reserve accrual. Therefore:
+
+- `E_amm` is **undefined**, and every plan requiring it is **unbuildable** — not approximately
+  buildable.
+- The router must **not** substitute `estimateSwapOutput` for `E_amm`, and must **not** label a
+  plan "exact" when it was derived from a preview.
+- When `rfq_sessions.baseline_state` is not `AVAILABLE`, no AMM-dependent candidate (C-A, C-C) may
+  enter the candidate set at all (`13_DATABASE_DESIGN.md` §2.7.2). `AMM_BASELINE_REQUIRED` is the
+  fail-closed outcome.
+
+This is not a caveat about precision; it is a statement that **the C-A and C-C rows of this table
+are currently unreachable**, and the table documents the construction that will apply once OQ-1 is
+closed — not a capability the system has today.
 
 ### 6.4 Honest limitation of MM-only (C-B)
 
@@ -521,16 +569,46 @@ signature assembly) run without SOL at tiers E1–E2.
 | **OQ-5** | Does the 1232-byte v0 limit hold for C-C with all ATAs + memo?                                          | Measured serialized size of the full 7-instruction C-C message across D1–D4; add address lookup tables if over                                                                                                                                         |
 | **OQ-6** | What happens if the market resolves between quote and submission?                                       | Simulation showing `MarketAlreadyResolved` reverts atomically and the intent is re-routed, not silently failed                                                                                                                                         |
 
+### 13.1 What OQ-1 blocks, and what the system does while it is open
+
+OQ-1 is not a precision question. It is the question of whether **any** AMM quote can be produced.
+Until it is closed:
+
+| Capability                                        | State while OQ-1 is open                                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Accept an intent                                  | **Works.** Acceptance commits to an attempt, not to a route.                                                              |
+| Open an RFQ and collect MM quotes                 | **Works.** MM quoting does not need an AMM baseline to be _collected_.                                                    |
+| Compute `E_amm`                                   | **Impossible.** No exact primitive exists (§11.2).                                                                        |
+| Produce `rfq_sessions.baseline_state='AVAILABLE'` | **Impossible.** The state is representable — `UNAVAILABLE` with reason `QUOTE_PRIMITIVE_UNAVAILABLE` is the honest value. |
+| Route to C-A (AMM-only)                           | **Prohibited.** E7 fails.                                                                                                 |
+| Route to C-C (split)                              | **Prohibited.** C1 requires a baseline; there is none.                                                                    |
+| Route to C-B (MM-only)                            | **Prohibited by C2**, which also requires the AMM baseline the MM must beat. **MM-only is not an escape hatch.**          |
+| Fail closed with a typed error                    | **This is the designed behaviour.** `AMM_BASELINE_REQUIRED`.                                                              |
+
+**Can an intent be accepted but not routed?** Yes, and that is the correct design. The alternative —
+refusing to accept an intent at all — would make the product unusable the moment any one
+prerequisite is missing, and would conflate "we cannot price this now" with "this intent is
+invalid". Acceptance is bounded by `intents.expires_at`; an intent that never becomes routable
+expires and is reported as `EXPIRED` with the blocking reason, never as a silent success.
+
+**No document may state that SHROUDX guarantees execution, or that the AMM is available.** The
+conditional phrasing is the accurate one, and §4 C-A now carries the eight prerequisites rather than
+an availability claim.
+
 ---
 
 ## 14. Approval requested
 
 - [ ] §2 four-direction model and the explicit exclusion of `yesToNo`/`noToYes`
 - [ ] §3 fee asymmetry per direction (`is_usdc_in` vs `is_usdc_out`)
-- [ ] §4 three compositions, including that C-B contains no AMM instruction
+- [ ] §4 three compositions, including that C-B contains no AMM instruction, and that **C-A is
+      conditional on E1–E8** with E7 unsatisfied today (R3-06)
 - [ ] §6 composed `min_out_raw` construction, **and** the disclosed weakness of C-B (§6.4)
+- [ ] §6.3 that C-A and C-C are **currently unreachable** because `E_amm` is undefined (R3-05)
 - [ ] §7 ATA table, including that the trader pays rent for YES+NO ATAs in every AMM leg
 - [ ] §7.3 F-15 retained as a market-eligibility prerequisite (v1 refuses the market)
 - [ ] §10 evidence tiers — no claim of a confirmed devnet settlement
 - [ ] §11 correction (no `marketState`/`quoteSwap` helper) and **OQ-1** as a blocking decision
+- [ ] §13.1 that an intent may be **accepted but not routed** while OQ-1 is open, and that MM-only
+      is not an escape hatch
 - [ ] §12 test matrix (12 direction×composition cells + 10 cross-cutting)

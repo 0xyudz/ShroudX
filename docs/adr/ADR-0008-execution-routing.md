@@ -1,12 +1,12 @@
-# ADR-0008 (REVISED 2) — Execution routing: a constrained optimizer with explicit quote contracts
+# ADR-0008 (REVISED 3) — Execution routing: a constrained optimizer with explicit quote contracts
 
-**Status:** **NOT APPROVED — pending review.** Supersedes the original ADR-0008 (the 25% floor)
-and revision 1.
+**Status:** **NOT APPROVED — pending review.** Supersedes the original ADR-0008 (the 25% floor),
+revision 1 and revision 2.
 **Date:** 2026-12-05
 **Sponsor requirement:** verified in `docs/23_SPONSOR_REQUIREMENTS.md`. **No percentage, ratio or
 share requirement exists.** The 25% floor is not reintroduced in any form.
 
-**Corrections in this revision (each responds to a review finding):**
+**Corrections in revision 2 (each responds to a review finding):**
 
 | #   | Finding                                                                                                                    | Where  |
 | --- | -------------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -17,6 +17,15 @@ share requirement exists.** The 25% floor is not reintroduced in any form.
 | 5   | C4 corrected: AMM leg fields are nullable for MM-only; baseline stays mandatory                                            | §2, §9 |
 | 6   | The claim that the baseline is "independently verifiable on-chain" is withdrawn until the evidence is bound to the receipt | §9.2   |
 | 7   | Multiple MM legs stay out of v1                                                                                            | §10    |
+
+**Corrections in revision 3:**
+
+| #         | Finding                                                                                                                                                                                               | Where    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **R3-05** | C1 was stated unconditionally ("every intent is priced against the AMM") while no exact quote primitive exists. C1 is now conditional: **no baseline ⟹ no route**, fail closed with a typed reason    | §2.1, §8 |
+| **R3-06** | C3 said the AMM is "**always** executable as counterparty of last resort". It is not. C3 is now conditional on E1–E8, and the router must not promise a fallback for an inexecutable market           | §2.1, §8 |
+| —         | Baseline availability became an explicit four-state gate (`PENDING`/`AVAILABLE`/`STALE`/`UNAVAILABLE`) that every candidate passes through                                                            | §2.1.1   |
+| —         | §8 rewritten: market-level gates (E1–E8) separated from per-quote gates; the reason codes now match the canonical prerequisite list in `13_DATABASE_DESIGN.md` §2.7.2; a malformed table row is fixed | §8       |
 
 ---
 
@@ -38,23 +47,73 @@ claim becomes unfalsifiable.
 
 ## 2. What "pm-AMM is core" means without a floor
 
-Five mechanically-checkable properties. **C4 is corrected in this revision.**
+Five mechanically-checkable properties. **C1 and C3 are corrected in revision 3; C4 in revision 2.**
 
-| #      | Property                                                                                                                                                                          | Verification                                                                                                                                            |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **C1** | **Every intent is priced against the AMM.** No route may be produced without a fresh AMM baseline for the full input size.                                                        | Router rejects with `AMM_BASELINE_REQUIRED`; `routing_decisions.amm_baseline_out_raw NOT NULL`; `rfq_sessions.amm_baseline_out_raw NOT NULL`            |
-| **C2** | **An MM fill must beat the AMM at the traded size**, or it is discarded.                                                                                                          | `mm_out(x) > amm_out(x)` strictly, on integer base units, at the actual fill size `x`                                                                   |
-| **C3** | **The AMM is always executable as counterparty of last resort.** The product works with zero market makers.                                                                       | AMM-only is a candidate in every route; covered by its own integration test                                                                             |
-| **C4** | **Every receipt records the AMM baseline and the improvement over it** — _whether or not the AMM executed_. The AMM leg fields themselves are **NULL when the plan was MM-only**. | `receipts.amm_baseline_out_raw NOT NULL`; `receipts.amm_in_raw`/`amm_out_raw` **nullable**, with `CHECK ((amm_in_raw IS NULL) = (amm_out_raw IS NULL))` |
-| **C5** | **Split sizing re-quotes the AMM at the residual size**, using the curve — never a linear price.                                                                                  | Split planner calls the AMM quote primitive per candidate `x` (§4.3)                                                                                    |
+| #      | Property                                                                                                                                                                                                                         | Verification                                                                                                                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **C1** | **Every intent is priced against the AMM — when an AMM baseline exists.** No route may be produced without a fresh AMM baseline for the full input size; when no baseline exists, **no route is produced at all** (fail closed). | Router rejects with `AMM_BASELINE_REQUIRED`; `routing_decisions.amm_baseline_out_raw NOT NULL`; `rfq_sessions.baseline_state` must be `AVAILABLE` before any candidate is generated (§2.1.1) |
+| **C2** | **An MM fill must beat the AMM at the traded size**, or it is discarded.                                                                                                                                                         | `mm_out(x) > amm_out(x)` strictly, on integer base units, at the actual fill size `x`                                                                                                        |
+| **C3** | **The AMM is the counterparty of last resort _when the market is executable_.** The product works with zero market makers _for eligible markets_; for an ineligible market it does not work at all, and says so.                 | AMM-only is a candidate whenever E1–E8 hold (`13_DATABASE_DESIGN.md` §2.7.2); covered by its own integration test; **not** available for markets failing any prerequisite                    |
+| **C4** | **Every receipt records the AMM baseline and the improvement over it** — _whether or not the AMM executed_. The AMM leg fields themselves are **NULL when the plan was MM-only**.                                                | `receipts.amm_baseline_out_raw NOT NULL`; `receipts.amm_in_raw`/`amm_out_raw` **nullable**, with `CHECK ((amm_in_raw IS NULL) = (amm_out_raw IS NULL))`                                      |
+| **C5** | **Split sizing re-quotes the AMM at the residual size**, using the curve — never a linear price.                                                                                                                                 | Split planner calls the AMM quote primitive per candidate `x` (§4.3)                                                                                                                         |
 
-**C4, stated precisely** (this is the correction): an MM-only settlement has **no AMM leg**. The
-schema must be able to represent that. What is mandatory is the **baseline** — what the AMM would
-have returned for the full size — because that is what makes the improvement claim checkable and
-what proves the MM earned the flow.
+### 2.1 C1 and C3 are conditional — the R3-05 / R3-06 correction
+
+Revision 2 stated C1 as "every intent is priced against the AMM" and C3 as "the AMM is **always**
+executable as counterparty of last resort". **Neither is true today, and the second is not true in
+principle.** Both claims were unconditional and both are now conditional.
+
+**Why C1 is conditional.** C1 requires an AMM baseline, and a baseline requires an exact quote
+primitive. **No exact quote primitive exists** (`ADR-0004` §11.2, OQ-1): the SDK exposes only
+`estimateSwapOutput`, which is `number`-typed, documented "client-side, for preview", and does not
+model the stored-reserve accrual. Substituting it would produce a baseline that can differ from the
+executed result by more than the trader's slippage tolerance — which is worse than no baseline,
+because it would be _believed_. C1 therefore reads: **no baseline ⟹ no route**, and the system
+represents the absence explicitly rather than fabricating a value.
+
+**Why C3 is conditional.** "Always executable" fails for eight independent reasons, each of which is
+a prerequisite the router checks before C-A may enter the candidate set:
+
+| #   | Prerequisite                                                             | Failure code                  |
+| --- | ------------------------------------------------------------------------ | ----------------------------- |
+| E1  | Market exists, unresolved, `end_ts` at least `min_time_to_expiry_s` away | `MARKET_NOT_EXECUTABLE`       |
+| E2  | `market.l_zero > 0` and reserves non-zero                                | `AMM_INSUFFICIENT_LIQUIDITY`  |
+| E3  | `dao_usdc` ATA exists on-chain                                           | `MARKET_DAO_ATA_MISSING`      |
+| E4  | `creator_usdc` ATA exists on-chain (F-15)                                | `MARKET_CREATOR_ATA_MISSING`  |
+| E5  | Trader can create **both** YES and NO ATAs (~0.00204 SOL rent each)      | `INSUFFICIENT_TRADER_BALANCE` |
+| E6  | A `market_state_snapshots` row exists at the baseline slot               | `MARKET_STATE_UNAVAILABLE`    |
+| E7  | **An exact, fee- and accrual-correct quote can be computed**             | `AMM_BASELINE_REQUIRED`       |
+| E8  | Program-data hash matches the configured expected hash                   | `PROGRAM_HASH_MISMATCH`       |
+
+**The canonical list of these prerequisites is `13_DATABASE_DESIGN.md` §2.7.2 (E1–E8).** This table
+is a summary; where they disagree, §2.7.2 governs.
+
+**There is no AMM fallback for a market that is not executable.** If the AMM cannot execute, the
+product must say so and refuse — it must not promise a fallback that does not exist, and it must not
+silently route to MM-only (which C2 also forbids without a baseline). The user-facing statement is
+"this market cannot be traded right now", with the typed reason.
 
 **Honest consequence, stated up front:** a competitive MM can take **100% of an intent**. That is
 correct for the trader. The product must not claim the AMM is in every transaction.
+
+### 2.1.1 Baseline availability gates every candidate
+
+The baseline's availability is an explicit state (`13_DATABASE_DESIGN.md` §2.7.1), and the router
+reads it before generating any candidate:
+
+| `rfq_sessions.baseline_state` | Router behaviour                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| `PENDING`                     | **No candidate may be generated.** RFQ may still be open; routing has not started.                  |
+| `AVAILABLE`                   | Baseline-dependent candidates (C-A, C-C) permitted; C-B requires C2 against this baseline.          |
+| `STALE`                       | **No candidate may be generated**; re-quote required. The stale value is retained as evidence only. |
+| `UNAVAILABLE`                 | **No candidate may be generated.** Fail closed with the typed `baseline_reason`.                    |
+
+**An intent can be accepted but not routed.** Acceptance is a commitment to attempt; routing is a
+separate, later step that fails closed when the baseline is missing. Refusing to accept the intent
+would conflate "we cannot price this right now" with "this intent is invalid", and would make the
+product unusable whenever any prerequisite lags. The intent is bounded by `intents.expires_at`, and
+an intent that never becomes routable is reported as `EXPIRED` with its blocking reason — never as a
+silent success.
 
 ---
 
@@ -331,20 +390,48 @@ measuring its cost to the trader.
 
 ## 8. Feasibility rules (each a typed rejection reason)
 
-| Rule                                          | Reason code                                    | Notes                   |
-| --------------------------------------------- | ---------------------------------------------- | ----------------------- |
-| AMM baseline present and fresh                | `AMM_BASELINE_REQUIRED` / `AMM_BASELINE_STALE` | C1                      |
-| Quote signature verifies over canonical bytes | `QUOTE_SIGNATURE_INVALID`                      | ADR-0007                |
-| Quote unexpired at this stage                 | `QUOTE_EXPIRED`                                | §6                      |
-| **Fill size authorised by the quote**         | `QUOTE_FILL_NOT_AUTHORIZED`                    | **§4.4 — the new one**  |
-| Size within `[min_fill_in_raw, max_in_raw]`   | `QUOTE_SIZE_EXCEEDED`                          |                         |
-| Direction compatible                          | `INCOMPATIBLE_DIRECTION`                       | §3.3                    |
-| MM inventory on-chain at plan time            | `MM_INVENTORY_UNVERIFIED`                      | ATA existence + balance |
-| Plan output ≥ `min_out_raw`                   | `BELOW_TRADER_MIN_OUT`                         | never relaxed           |
-| Plan output ≥ MM's `min_out_floor_raw`        | `MM_FLOOR_VIOLATED`                            | §4.2                    |
-| MM improvement ≥ `min_improvement_bps`        | `INSUFFICIENT_IMPROVEMENT`                     | default 0               |
-| Atomicity class supported                     | `ATOMICITY_UNSUPPORTED`                        | ADR-0004 §4             |
-| `                                             | legs                                           | ≤ max_legs`             | `TOO_MANY_LEGS` |     |
+**Baseline and market eligibility come first.** They are checked before any candidate is generated,
+so a market that cannot be priced or cannot execute is refused before the router looks at quotes.
+These are the R3-05 / R3-06 additions; the canonical prerequisite list is
+`13_DATABASE_DESIGN.md` §2.7.2.
+
+| Rule                                                    | Reason code                   | Notes                                         |
+| ------------------------------------------------------- | ----------------------------- | --------------------------------------------- |
+| A baseline exists (`baseline_state = 'AVAILABLE'`)      | `AMM_BASELINE_REQUIRED`       | C1. **`PENDING`/`UNAVAILABLE` also map here** |
+| The baseline is not stale                               | `BASELINE_STALE`              | `baseline_state = 'STALE'`; re-quote          |
+| E1: market exists, unresolved, `end_ts` far enough away | `MARKET_NOT_EXECUTABLE`       |                                               |
+| E2: `l_zero > 0` and reserves non-zero                  | `AMM_INSUFFICIENT_LIQUIDITY`  |                                               |
+| E3: `dao_usdc` ATA exists on-chain                      | `MARKET_DAO_ATA_MISSING`      |                                               |
+| E4: `creator_usdc` ATA exists on-chain                  | `MARKET_CREATOR_ATA_MISSING`  | F-15                                          |
+| E5: trader can create both YES and NO ATAs              | `INSUFFICIENT_TRADER_BALANCE` |                                               |
+| E6: a market-state snapshot exists                      | `MARKET_STATE_UNAVAILABLE`    |                                               |
+| **E7: an exact quote primitive exists**                 | `AMM_BASELINE_REQUIRED`       | **fails today (OQ-1)**                        |
+| E8: program-data hash matches                           | `PROGRAM_HASH_MISMATCH`       |                                               |
+
+**Per-quote rules**, applied to each candidate once the market-level gates pass:
+
+| Rule                                          | Reason code                 | Notes                   |
+| --------------------------------------------- | --------------------------- | ----------------------- |
+| Quote signature verifies over canonical bytes | `QUOTE_SIGNATURE_INVALID`   | ADR-0007                |
+| Quote unexpired at this stage                 | `QUOTE_EXPIRED`             | §6                      |
+| **Fill size authorised by the quote**         | `QUOTE_FILL_NOT_AUTHORIZED` | **§4.4 — the new one**  |
+| Size within `[min_fill_in_raw, max_in_raw]`   | `QUOTE_SIZE_EXCEEDED`       |                         |
+| Direction compatible                          | `INCOMPATIBLE_DIRECTION`    | §3.3                    |
+| MM inventory on-chain at plan time            | `MM_INVENTORY_UNVERIFIED`   | ATA existence + balance |
+| Plan output ≥ `min_out_raw`                   | `BELOW_TRADER_MIN_OUT`      | never relaxed           |
+| Plan output ≥ MM's `min_out_floor_raw`        | `MM_FLOOR_VIOLATED`         | §4.2                    |
+| MM improvement ≥ `min_improvement_bps`        | `INSUFFICIENT_IMPROVEMENT`  | default 0               |
+| Atomicity class supported                     | `ATOMICITY_UNSUPPORTED`     | ADR-0004 §4             |
+| `legs ≤ max_legs`                             | `TOO_MANY_LEGS`             |                         |
+
+**Every reason code above is fail-closed:** no candidate, no plan, no transaction. There is no
+"best effort" path, no approximate fallback, and no default that substitutes one reason for another.
+`AMM_BASELINE_REQUIRED` and `BASELINE_STALE` are distinct on purpose: the first says "we have no
+usable baseline for this RFQ", the second says "we had one and it aged out, re-quote". The
+`baseline_reason` column (`13_DATABASE_DESIGN.md` §2.7.1) carries the finer distinction —
+`QUOTE_PRIMITIVE_UNAVAILABLE`, `MARKET_STATE_UNAVAILABLE`, `MARKET_NOT_EXECUTABLE`,
+`ACCRUAL_MODEL_UNAVAILABLE`, `BASELINE_STALE` — so an operator can tell "retry" from "escalate".
+A product that collapsed these would be unable to say which.
 
 ---
 
@@ -420,7 +507,8 @@ This table is the honest limit of the "falsifiable" claim.
 - The trader gets the best execution **among fills their counterparty actually authorised**. No
   policy term can override their outcome.
 - Integration depth is proven by C1–C5, which are code properties, not accounting ratios.
-- AMM-only is a candidate in every route, so the product works with zero market makers.
+- AMM-only is a candidate **for every eligible market**, so the product works with zero market makers
+  wherever the AMM can actually execute — and refuses explicitly where it cannot.
 - Every rejection is typed and recorded, so "we route optimally" is inspectable.
 - Removing `REQUIRE_AMM_LEG` removes a configuration state the product must never enter.
 
@@ -433,17 +521,27 @@ This table is the honest limit of the "falsifiable" claim.
   it fails, the router falls back to a bounded lattice and says so in `policy_flags`.
 - The baseline is not yet independently verifiable (§9.2), so the strongest current claim is
   internal consistency plus on-chain leg amounts.
+- **While OQ-1 is open, no market is routable at all**, because C1 has no baseline to work with.
+  This is the honest consequence of the conditional C1, and it is visible rather than papered over:
+  `rfq_sessions.baseline_state = 'UNAVAILABLE'` with reason `QUOTE_PRIMITIVE_UNAVAILABLE`. The
+  product must not describe this as "temporarily degraded" or promise a fallback.
 
 ---
 
 ## 12. Approval requested
 
 1. **§2 / C4** — that nullable AMM-leg fields with a mandatory baseline is the correct encoding.
-2. **§4** — the signed fill contract (`fill_mode`, `price_num/den`, `min_fill`, `max_in`,
+2. **§2.1** — that C1 and C3 are **conditional**, and that while OQ-1 is open no route can be
+   produced (R3-05, R3-06).
+3. **§2.1.1** — the four-state baseline gate that every candidate passes through, and that an intent
+   may be accepted but not routed.
+4. **§4** — the signed fill contract (`fill_mode`, `price_num/den`, `min_fill`, `max_in`,
    `min_out_floor_raw`) and the prohibition on prorating point quotes.
-3. **§5.2** — the withdrawal of "provably optimal", replaced by a conditional proof + concavity
+5. **§5.2** — the withdrawal of "provably optimal", replaced by a conditional proof + concavity
    precondition test + exhaustive bounded verification.
-4. **§7** — that `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is **deleted**, not defaulted off.
-5. **§9.2** — that the "independently verifiable baseline" claim stays withdrawn until OQ-7 is
+6. **§7** — that `SHROUDX_ROUTING_REQUIRE_AMM_LEG` is **deleted**, not defaulted off.
+7. **§8** — the typed rejection codes, including the market-eligibility gates and the fail-closed
+   rule that no approximate fallback exists.
+8. **§9.2** — that the "independently verifiable baseline" claim stays withdrawn until OQ-7 is
    implemented.
-6. **§10** — single-MM-leg routing is the correct v1 scope.
+9. **§10** — single-MM-leg routing is the correct v1 scope.

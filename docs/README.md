@@ -51,15 +51,19 @@ implementation code has been written.** Implementation begins only after archite
 | `22_P2_REVIEW_PACKAGE.md`      | **P2 approval request** — DDL, relationships, constraints, migration              |
 | `23_SPONSOR_REQUIREMENTS.md`   | **Verified sponsor bounty text** — the citation for every sponsor-driven decision |
 
-## Review response (revision 2)
+## Review response (revision 3)
 
-These three documents exist to make the review answerable. Read them together.
+These four documents exist to make the review answerable. Read them together, starting with the report.
 
-| Doc                         | Contents                                                                                                 |
-| --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `24_TRACEABILITY_MATRIX.md` | Every review finding → the document that resolves it, with an evidence tier per row                      |
-| `25_OPEN_QUESTIONS.md`      | OQ-1…OQ-9, P2-Q1…P2-Q6 — what is undecided, what evidence closes it, what is blocked while it stays open |
-| `26_DECISION_LOG.md`        | D-001…D-026, W-001…W-012 (withdrawn claims, kept so they cannot return), DF-001…DF-007 (deferrals)       |
+| Doc                         | Contents                                                                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `27_REVISION_3_REPORT.md`   | **Start here.** The six findings (R3-01…R3-06) + four check areas (A–D): finding, decision, test, evidence today, unresolved |
+| `24_TRACEABILITY_MATRIX.md` | Every review finding → the document that resolves it, with an evidence tier per row                                          |
+| `25_OPEN_QUESTIONS.md`      | OQ-1…OQ-9, P2-Q1…P2-Q9 — what is undecided, what evidence closes it, what is blocked while it stays open                     |
+| `26_DECISION_LOG.md`        | D-001…D-035, W-001…W-019 (withdrawn claims, kept so they cannot return), DF-001…DF-010 (deferrals)                           |
+
+**No ADR is approved.** Every decision is `ADOPTED (pending review)`; `26_DECISION_LOG.md` §5 records
+this. Nothing is approved until independently reviewed.
 
 **Two evidence scales**, because most of this review is about off-chain artifacts:
 
@@ -77,9 +81,9 @@ separate for exactly that reason. Full definitions: `24_TRACEABILITY_MATRIX.md` 
 ## ADRs
 
 `adr/ADR-0001` modular monolith · `ADR-0002` web3.js v1 path · `ADR-0003` PGlite/Postgres ·
-`ADR-0004` settlement composition (**REVISED 2, not approved**) ·
-`ADR-0005` privacy construction · `ADR-0006` sensitive-data inventory (**REVISED 2, not approved**) ·
-`ADR-0007` MM authentication · `ADR-0008` execution routing (**REVISED 2, not approved**) ·
+`ADR-0004` settlement composition (**REVISED 3, not approved**) ·
+`ADR-0005` privacy construction · `ADR-0006` sensitive-data inventory (**REVISED 3, not approved**) ·
+`ADR-0007` MM authentication · `ADR-0008` execution routing (**REVISED 3, not approved**) ·
 `ADR-0009` jobs
 
 ## Live status documents

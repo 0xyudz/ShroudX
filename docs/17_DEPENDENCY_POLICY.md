@@ -68,13 +68,24 @@ mechanically true rather than aspirational.
 
 ## 6. Vendor exceptions (documented)
 
-`packages/predict-adapter/src/quote/pm-amm-helpers.ts` is **vendored** from
-`https://predict-pm-amm.dev/helpers/pm-amm-helpers.ts` (MIT, 154 lines) rather than imported,
-because it is distributed as a copy-me file and is not on npm. It carries:
+**There is currently no vendoring exception, because the file this section described does not
+exist.**
 
-- the original header and attribution,
-- a `VENDORED.md` note with source URL, date, and a hash of the source,
-- a golden test that fails if upstream semantics change (quote vs `simulateTransaction`).
+Revision 3 correction (R3-05): this section previously authorised vendoring
+`packages/predict-adapter/src/quote/pm-amm-helpers.ts` from
+`https://predict-pm-amm.dev/helpers/pm-amm-helpers.ts` (MIT, 154 lines). Enumerating
+`@pm-amm/sdk` 0.2.0 shows **no such file and no `quoteSwap`/`marketState` export**
+(`05_INTEGRATION_VERIFICATION_PM_AMM.md` §2.3.1). A policy clause granting an exception for a
+nonexistent file is worse than no clause: it implies the exact-quote problem is already solved by
+a vetted dependency, when in fact the primitive must be **written** and is OQ-1.
 
-This is the only vendored code permitted, and it is the code path that computes every
-`minOutput` — so it is the most-tested file in the repository.
+**If** an upstream helper is later published, or if SHROUDX ports
+`accrual.rs`/`pm_math.rs` to integer arithmetic, that code is **not** a vendoring exception
+either — it is first-party code on the money path and must carry:
+
+- attribution to the source it was ported from, with the upstream commit or package version,
+- a `PROVENANCE.md` note with source URL, date, and a hash of the source,
+- golden tests against `simulateTransaction` on live devnet markets,
+- property tests on the integer arithmetic (no float, no `number`, no rounding drift).
+
+Any new vendoring exception requires an ADR. There is none today.

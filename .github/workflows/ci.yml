@@ -34,6 +34,21 @@ jobs:
       - name: Schema validation (PGlite)
         run: pnpm run verify:schema
 
+      # P2 negative controls: the schema assertions must FAIL when the invariant is
+      # broken. A validator that has never been observed to fail is not evidence.
+      - name: Schema negative controls
+        run: pnpm run verify:schema:negtest
+
+      # Cross-document consistency: a withdrawn claim must not reappear anywhere in
+      # the documentation tree. Baseline ratchet — new occurrences and stale entries
+      # both fail. This gate exists because revision 3's manual sweep found ten
+      # documents still asserting defects the ADRs had already fixed.
+      - name: Banned-claim gate
+        run: pnpm run verify:claims
+
+      - name: Banned-claim gate negative controls
+        run: pnpm run verify:claims:negtest
+
       - name: Format check
         run: pnpm run format:check
 

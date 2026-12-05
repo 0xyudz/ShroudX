@@ -1,11 +1,11 @@
-# ADR-0006 (REVISED 2) — Sensitive-data inventory and lifecycle
+# ADR-0006 (REVISED 3) — Sensitive-data inventory and lifecycle
 
-**Status:** **NOT APPROVED — pending review.** Supersedes ADR-0006 (revision 1).
+**Status:** **NOT APPROVED — pending review.** Supersedes ADR-0006 (revision 2).
 **Date:** 2026-12-05
 **Scope:** every persisted table and artifact that can contain intent terms — not only
 `trading_intents`.
 
-**Corrections in this revision (each responds to a review finding):**
+**Corrections in revision 2 (each responds to an architecture-review finding):**
 
 | #   | Finding                                                                                                   | Where |
 | --- | --------------------------------------------------------------------------------------------------------- | ----- |
@@ -17,6 +17,15 @@
 | 6   | The quote-signature payload includes `min_out_raw`, which §4.2 says the MM never receives — contradiction | §7.1  |
 | 7   | The commitment is an unsalted hash over the secret amounts — a key-independent oracle                     | §7.2  |
 | 8   | "Never persisted in plaintext" was contradicted by other documents                                        | §2.1  |
+
+**Corrections in revision 3 (R3 findings from the cross-document review):**
+
+| #         | Finding                                                                                                                                                                                           | Where            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| **R3-01** | §2.1 claimed size is withheld from market makers "until settlement", while §2.3 said a participating MM learns RFQ size. Both could not be true; the claim was unconditional over "market makers" | §2.1, §2.3, §2.4 |
+| **R3-02** | `intent_secrets` held the deletable ciphertext **and** the permanently-retained `commitment_salt` in one row; the retention `DELETE` destroyed the salt                                           | §3.2, §5.1, §7.2 |
+| **R3-03** | §3.5.1 defined a retention case for `state = 'REJECTED'`, which is **not a member of the execution state enum** — an unimplementable rule                                                         | §3.5.1           |
+| **R3-04** | §3.2 said `intents.owner_wallet` was "purged with the intent mirror", but the column was `NOT NULL` and no statement purged it                                                                    | §3.2             |
 
 ---
 
@@ -37,14 +46,23 @@ status, a public-disclosure point, a retention period and a deletion behaviour.
 
 ### 2.1 What SHROUDX actually guarantees
 
-> **SHROUDX encrypts a trading intent's size and limit price in the intent row, and withholds them
-> and the trader's wallet address from market makers until settlement. It does not keep them out
-> of every other table. The backend operator can read every term, because it must decrypt the
-> intent to build the transaction the trader signs. Before settlement, some artifacts
-> (`executions.plan_json`, `routing_decisions.*`, `rfq_sessions.amm_quote_json`) contain derived
-> amounts in plaintext. After settlement, the trade is fully public on Solana.**
+> **SHROUDX encrypts a trading intent's size and limit price in the intent row. It discloses the
+> minimum terms needed to quote — market, direction and RFQ size — to _participating_ market makers
+> only, and it discloses the trader's wallet address to nobody until the trader's own signed
+> transaction reaches the chain. It does not keep intent terms out of every other table. The
+> backend operator can read every term, because it must decrypt the intent to build the transaction
+> the trader signs. Before settlement, some artifacts (`executions.plan_json`,
+> `routing_decisions.*`, `rfq_sessions.amm_quote_json`) contain derived amounts in plaintext. After
+> settlement, the trade is fully public on Solana.**
 
 That is the whole claim. Anything stronger is unsupported.
+
+**What changed in revision 3 and why.** Revision 2 said size was withheld from market makers "until
+settlement". That was false for any MM that actually quotes: **an MM cannot price a size it is not
+told.** §2.3 simultaneously said a participating MM learns RFQ size. The two statements could not
+both hold, and the unconditional wording ("withheld from market makers") was the wrong one — it
+would have become user-facing copy. The corrected claim is scoped to **non-participating** market
+makers and to the wallet address, and it is precise about what a participant receives.
 
 ### 2.2 The four statements that must never appear again
 
@@ -55,18 +73,88 @@ That is the whole claim. Anything stronger is unsupported.
 | "`candidates_json` never contains confidential fields."                                                                                              | Rejected candidates carry their quoted `in_amount_raw`/`out_amount_raw`; the set of candidates plus the winner discloses the trader's floor by arithmetic.                                            |
 | "The only place plaintext intent exists is inside a request scope; it is never cached, never logged, never persisted." (`11_SYSTEM_ARCHITECTURE.md`) | Contradicted by the tables above. Corrected in `11_SYSTEM_ARCHITECTURE.md` §8.                                                                                                                        |
 
+**Retired in revision 3 (R3-01):**
+
+| Retired claim                                                                                | Why it is false                                                                                                                                 |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Size and limit price are withheld from market makers until settlement."                     | A **participating** MM receives the RFQ size, because it cannot quote otherwise. Only **non-participating** MMs and the public are blind to it. |
+| "The trader's wallet address is withheld from market makers until settlement." (unqualified) | Correct in effect but imprecise about _when_: see §2.3.1, which names the exact moment the address becomes visible and to whom.                 |
+| Any claim that SHROUDX protects a user's information **from the backend operator**.          | The operator holds the master key and must decrypt to build the transaction. It is a stated non-guarantee, not a footnote (§2.4).               |
+
 ### 2.3 The honest adversary statement
 
 - A **database reader** (backup theft, replica access, SQL injection with read grants) learns
   market, side, timing, size, limit price and the full settlement plan. Encryption at rest
   protects only the `intent_secrets` envelope (§5), not the derived artifacts.
 - A **compromised application server** learns everything, always. It holds the master key.
-- A **participating MM** learns market, direction and RFQ size. It learns the trader's address and
-  the executed amounts at settlement, unavoidably.
+- A **non-participating market maker** learns nothing about the intent: it is not notified, receives
+  no RFQ payload, and cannot observe the intent through any MM-facing endpoint.
+- A **participating market maker** learns the market, the direction, the RFQ size, the expiry of the
+  quote window, and its own quote's terms. It does **not** learn the trader's wallet address before
+  the settlement transaction is on-chain, the trader's `min_out_raw`, or any other MM's quote (§2.3.1).
 - A **passive chain observer** learns everything after settlement; nothing before it except
   ordinary wallet activity.
 
 No anonymity claim is made anywhere. SHROUDX is not an anonymity system.
+
+### 2.3.1 Exactly what a market maker learns, and exactly when
+
+This subsection is normative: `08_PRIVACY_MODEL.md` §2, `11_SYSTEM_ARCHITECTURE.md` §5 and any
+product-facing copy must agree with this table, not paraphrase it.
+
+**Participating vs non-participating.** A market maker is _participating_ for an intent when it is
+in `rfq_participants` for that intent's RFQ — i.e. it was selected by the MM-eligibility rules and
+notified. Every other approved MM is _non-participating_ for that intent.
+
+| Item                                            | Non-participating MM | Participating MM                                       | Public / chain observer | When exactly           |
+| ----------------------------------------------- | -------------------- | ------------------------------------------------------ | ----------------------- | ---------------------- |
+| Market (`market_id`)                            | **no**               | **yes** — required to price                            | at settlement           | RFQ open               |
+| Direction (`outcome`, `side`)                   | **no**               | **yes** — required to price                            | at settlement           | RFQ open               |
+| **RFQ size** (the `in_amount_raw` being quoted) | **no**               | **yes** — **an MM cannot quote a size it is not told** | at settlement           | RFQ open               |
+| Trader's `min_out_raw` (limit price)            | **no**               | **no** — never disclosed                               | never                   | —                      |
+| Trader's wallet address                         | **no**               | **no**, until the transaction is broadcast             | at settlement           | see below              |
+| Other MMs' quote terms                          | **no**               | **no** — sealed quotes, one MM per request             | at settlement           | —                      |
+| Other MMs' identities for this RFQ              | **no**               | **no** — no endpoint enumerates participants           | never                   | —                      |
+| The `commitment_salt`                           | **no**               | **no**                                                 | never                   | —                      |
+| `intents.expires_at` (as RFQ window)            | **no**               | **yes** — the quote window it must sign against        | never directly          | RFQ open               |
+| The final routing decision / losing quotes      | **no**               | **no**                                                 | **no**                  | never published (§3.6) |
+
+**When the trader's wallet address becomes visible.** The address is not sent to an MM at RFQ time,
+at quote time, or at plan time. It becomes visible in exactly three ways, and there is no fourth:
+
+1. **On-chain, at broadcast.** The trader is the fee payer and the owner of the collateral ATAs, so
+   the transaction message contains the address. Any MM watching the mempool or the chain learns it
+   **when the trader submits**, not when the platform selects the MM's quote. This is unavoidable and
+   is a property of Solana, not of SHROUDX.
+2. **If the MM is the counterparty of the winning plan**, the MM's own SPL transfer appears in that
+   same transaction — so it necessarily sees the counterparty address at the same moment, from the
+   chain.
+3. **If the trader chooses to reveal it** (e.g. contacting support). Not a platform disclosure.
+
+**What this means honestly:** the platform does not hand the address to MMs, and it does not let an
+MM link an intent to a wallet _before_ submission. It cannot prevent an MM from reading the chain
+after submission. The privacy gain is real but bounded: it is a _pre-submission_ linkage protection,
+not anonymity. `08_PRIVACY_MODEL.md` §8 states the same boundary in user-facing words.
+
+**A participating MM also learns the RFQ size, and that is a genuine disclosure.** It is the single
+largest privacy concession in the design: an MM that is told "buy YES on market M, size 50,000 USDC"
+knows the size before settlement. What it does _not_ get is the trader's identity, the floor, or
+other MMs' prices. This is disclosed in `06_PRODUCT_REQUIREMENTS.md` §2.1 and
+`09_TRUST_ASSUMPTIONS.md` §5 rather than described as "size is hidden from market makers".
+
+### 2.4 What SHROUDX explicitly does not protect against
+
+| Non-guarantee                                                            | Why                                                                                                                             |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Protection of intent terms **from the backend operator**                 | The operator holds the master key and must decrypt to build the transaction the trader signs. This is architectural, not a bug. |
+| Protection from a **database reader** of derived artifacts               | `plan_json`, `candidates_json`, `quotes.*_raw` and `amm_quote_json` are plaintext before settlement (OQ-8).                     |
+| Hiding the wallet address from a **chain observer after submission**     | The trader is the fee payer; the address is in the message.                                                                     |
+| Hiding the **size** from a **participating MM**                          | An MM cannot quote a size it is not told (§2.3.1).                                                                              |
+| Hiding the fact that _a_ trade happened, or its market, after settlement | Fully public on Solana.                                                                                                         |
+| Any anonymity, unlinkability or "trustlessness" claim                    | Not provided. See `09_TRUST_ASSUMPTIONS.md`.                                                                                    |
+
+**No document, endpoint, log line or UI string may claim otherwise.** `08_PRIVACY_MODEL.md` is the
+disclosure surface; this table is its source of truth.
 
 ---
 
@@ -97,31 +185,67 @@ The wallet address is the join key between a pseudonymous account and a public c
 It is **not** encrypted (it must be indexed for lookups), and that is disclosed rather than
 implied away.
 
-### 3.2 `trading_intents` → replaced by `intents` + `intent_secrets`
+### 3.2 `trading_intents` → replaced by `intents` + `intent_secrets` + `intent_commitments`
 
 Revision 1 had one table holding both the routing mirrors and the AEAD envelope. That makes the
 retention policy in §5 **inexecutable**: deleting the ciphertext means either deleting the row
 (destroying the commitment and the FK target for receipts/executions) or nulling a `NOT NULL`
-column. The structural fix is a separable secrets table (§5.1).
+column.
 
-| Field                            | Class                                  | Readable by                         | Encrypted at rest                                 | Becomes public                                                | Retention              | Deletion                                  |
-| -------------------------------- | -------------------------------------- | ----------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- | ---------------------- | ----------------------------------------- |
-| `intents.commitment`             | PUBLIC                                 | app, MM (via RFQ), chain (memo)     | n/a (hash)                                        | **at settlement**, in the memo                                | permanent              | never                                     |
-| `intents.owner_user_id`          | CONFIDENTIAL                           | app, operator                       | no                                                | never (linkage is inferable from chain, not from this column) | account life           | `ON DELETE RESTRICT` while receipts exist |
-| `intents.owner_wallet`           | CONFIDENTIAL                           | app, operator                       | no                                                | at settlement                                                 | intent life + 90 d     | purged with the intent mirror             |
-| `intents.market_id`              | PUBLIC                                 | app, MM, anyone                     | n/a                                               | at settlement                                                 | permanent (receipt FK) | never                                     |
-| `intents.outcome`                | **CONFIDENTIAL (disclosed plaintext)** | app, operator, **participating MM** | no                                                | at settlement                                                 | intent life + 90 d     | purged on schedule                        |
-| `intents.side`                   | **CONFIDENTIAL (disclosed plaintext)** | as above                            | no                                                | at settlement                                                 | intent life + 90 d     | purged on schedule                        |
-| `intents.expires_at`             | CONFIDENTIAL (weak)                    | app, operator, MM (as RFQ window)   | no                                                | never directly                                                | intent life + 90 d     | purged                                    |
-| `intents.state`                  | INTERNAL                               | app, operator                       | no                                                | never                                                         | permanent (audit)      | never                                     |
-| `intents.created_at`             | INTERNAL                               | app, operator                       | no                                                | approximately, at settlement                                  | permanent              | never                                     |
-| `intent_secrets.ciphertext`      | **CONFIDENTIAL**                       | app (in-process, per request)       | **XChaCha20-Poly1305**                            | at settlement (the amounts are on-chain)                      | intent life + 90 d     | **hard `DELETE` of the row**              |
-| `intent_secrets.nonce`           | —                                      | app                                 | n/a                                               | never                                                         | as above               | with the row                              |
-| `intent_secrets.key_version`     | INTERNAL                               | app, operator                       | no                                                | never                                                         | as above               | with the row                              |
-| `intent_secrets.commitment_salt` | **CONFIDENTIAL**                       | app                                 | no (it is a random salt, not a secret on its own) | never                                                         | **permanent**          | never (§7.2)                              |
+**Revision 3 splits it in two, because the two fields have opposite retention rules.** Revision 2
+moved the ciphertext into `intent_secrets` but left `commitment_salt` there — and the salt must
+survive forever while the ciphertext must be deleted after 90 days. One row cannot have two
+retention rules, and the retention job's `DELETE` would have destroyed the salt (§5.1). The salt now
+lives in `intent_commitments`, a table with **no delete path at all**.
 
-`intent_secrets` contains `amount_raw`, `min_out_raw`, `slippage_bps`, the MM allow-list and the
-commitment salt. **These are the only fields in the schema that are encrypted.**
+| Field                                | Class                                  | Readable by                                                                                   | Encrypted at rest                                 | Becomes public                                                | Retention              | Deletion                                                        |
+| ------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------- |
+| `intents.commitment`                 | PUBLIC                                 | app, MM (via RFQ), chain (memo)                                                               | n/a (hash)                                        | **at settlement**, in the memo                                | permanent              | never                                                           |
+| `intents.owner_user_id`              | CONFIDENTIAL                           | app, operator                                                                                 | no                                                | never (linkage is inferable from chain, not from this column) | account life           | `ON DELETE RESTRICT` while receipts exist                       |
+| `intents.owner_wallet`               | CONFIDENTIAL                           | app, operator                                                                                 | no                                                | at settlement                                                 | intent life + 90 d     | **purged: `owner_wallet = NULL` + `wallet_purged_at`** (§3.2.1) |
+| `intents.market_id`                  | PUBLIC                                 | app, MM, anyone                                                                               | n/a                                               | at settlement                                                 | permanent (receipt FK) | never                                                           |
+| `intents.outcome`                    | **CONFIDENTIAL (disclosed plaintext)** | app, operator, **participating MM**                                                           | no                                                | at settlement                                                 | intent life + 90 d     | purged on schedule                                              |
+| `intents.side`                       | **CONFIDENTIAL (disclosed plaintext)** | as above                                                                                      | no                                                | at settlement                                                 | intent life + 90 d     | purged on schedule                                              |
+| `intents.expires_at`                 | CONFIDENTIAL (weak)                    | app, operator, participating MM (as RFQ window)                                               | no                                                | never directly                                                | intent life + 90 d     | purged                                                          |
+| `intents.state`                      | INTERNAL                               | app, operator                                                                                 | no                                                | never                                                         | permanent (audit)      | never                                                           |
+| `intents.created_at`                 | INTERNAL                               | app, operator                                                                                 | no                                                | approximately, at settlement                                  | permanent              | never                                                           |
+| `intent_secrets.ciphertext`          | **CONFIDENTIAL**                       | app (in-process, per request)                                                                 | **XChaCha20-Poly1305**                            | at settlement (the amounts are on-chain)                      | intent life + 90 d     | **hard `DELETE` of the row**                                    |
+| `intent_secrets.nonce`               | —                                      | app                                                                                           | n/a                                               | never                                                         | as above               | with the row                                                    |
+| `intent_secrets.key_version`         | INTERNAL                               | app, operator                                                                                 | no                                                | never                                                         | as above               | with the row                                                    |
+| `intent_commitments.commitment_salt` | **CONFIDENTIAL**                       | app (audited read), owning trader, operator/auditor — **never MMs, never the retention role** | no (random 32 bytes; anti-enumeration, not a key) | **never** — not in the memo, not in the receipt               | **permanent**          | **never — no delete path exists** (§5.1)                        |
+| `intent_commitments.commitment`      | PUBLIC                                 | app, trader, operator, chain (memo)                                                           | n/a (hash)                                        | at settlement, in the memo                                    | **permanent**          | never                                                           |
+| `intent_commitments.salt_created_at` | INTERNAL                               | app, operator                                                                                 | no                                                | never                                                         | permanent              | never                                                           |
+
+`intent_secrets` contains `amount_raw`, `min_out_raw`, `slippage_bps` and the MM allow-list inside
+the AEAD envelope — and **nothing else**. **These are the only fields in the schema that are
+encrypted.**
+
+#### 3.2.1 `owner_wallet` is purged — the R3-04 correction
+
+Revision 2 stated that `intents.owner_wallet` was "purged with the intent mirror". **It was not.**
+The column was `NOT NULL` and the retention job had no statement touching it, so the documented rule
+was unimplementable — a retention claim with no SQL behind it.
+
+Two options existed and one was chosen:
+
+| Option                                         | Consequence                                                                                                                   | Verdict    |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Retain it permanently, correct the documents   | The address is already public on-chain at settlement, so keeping it costs no confidentiality that settlement does not destroy | Not chosen |
+| **Make it nullable, purge it, mark the purge** | Removes the pre-settlement account→intent linkage after 90 days, and makes the rule executable                                | **Chosen** |
+
+**Decision: purge it**, via `owner_wallet = NULL` plus `wallet_purged_at`, guarded by two paired
+`CHECK`s so a half-purge is unrepresentable (`13_DATABASE_DESIGN.md` §2.4.1).
+
+**What the purge does and does not achieve — stated plainly, because it is easy to overclaim:**
+
+- It removes the **intent → wallet join** for intents terminal more than 90 days ago.
+- It does **not** remove the address from the database. `wallet_links.address` retains it for the
+  life of the account, `auth_nonces.wallet` retains it for ≤ 5 minutes, and `intents.owner_user_id`
+  is **retained**. The account↔wallet link therefore survives; only the per-intent link is dropped.
+- Historical receipt verification is **unaffected**: verification uses the commitment, the salt and
+  the chain, never `owner_wallet`.
+
+No document may describe this purge as anonymisation, and none does.
 
 ### 3.3 `rfq_sessions`, `rfq_participants`
 
@@ -174,8 +298,10 @@ flagged.
 
 | Field                                                     | Class                                                             | Readable by                 | Encrypted at rest | Becomes public                                        | Retention                                  | Deletion                            |
 | --------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------- | ----------------- | ----------------------------------------------------- | ------------------------------------------ | ----------------------------------- |
-| `executions.plan_json`                                    | **CONFIDENTIAL (pre-settlement)** → PUBLIC-ON-CHAIN after confirm | app, operator               | **no**            | at confirmation                                       | permanent (audit)                          | never; classified by state (§3.5.1) |
+| `executions.plan_json`                                    | **CONFIDENTIAL (pre-settlement)** → PUBLIC-ON-CHAIN after confirm | app, operator               | **no**            | at confirmation                                       | permanent if `CONFIRMED`; else 90 d        | column nulled + `plan_purged_at`    |
 | `executions.unsigned_tx_b64`                              | **CONFIDENTIAL (pre-settlement)** → PUBLIC-ON-CHAIN after confirm | app, operator               | **no**            | at confirmation (the same message is the on-chain tx) | **90 d after terminal state**, then purged | **hard delete** of the column value |
+| `executions.tx_state`                                     | INTERNAL                                                          | app, operator               | no                | never                                                 | permanent                                  | never                               |
+| `executions.tx_purged_at` / `plan_purged_at`              | INTERNAL — the purge audit trail                                  | app, operator               | no                | never                                                 | permanent                                  | never                               |
 | `executions.mm_signature`                                 | PUBLIC                                                            | app, operator, chain        | n/a               | at confirmation                                       | permanent                                  | never                               |
 | `executions.tx_signature`                                 | PUBLIC                                                            | anyone                      | n/a               | at broadcast                                          | permanent                                  | never                               |
 | `executions.error_code`                                   | INTERNAL                                                          | app, operator, trader (own) | no                | never                                                 | 1 y                                        | purged                              |
@@ -186,21 +312,47 @@ flagged.
 
 `plan_json` and `unsigned_tx_b64` are not "public" — they are **conditional**: public only if the
 execution reached `CONFIRMED`. The rule is therefore state-dependent, and must be enforced by a
-job, not by a comment:
+job, not by a comment.
+
+**R3-03 correction.** Revision 2 wrote this rule in terms of `state = 'REJECTED'`. **There is no
+`REJECTED` execution state.** The execution enum is
+`BUILDING | AWAITING_MM_SIG | AWAITING_TRADER_SIG | SUBMITTED | UNKNOWN | CONFIRMED | EXPIRED |
+FAILED` (`13_DATABASE_DESIGN.md` §2.10). The rule named a state that cannot exist, so it could
+never have been implemented — the exact failure mode this ADR exists to prevent.
+
+The intended case — _"the build failed before any transaction was produced, so there is nothing to
+purge"_ — is **already representable** without a new state: it is `state = 'FAILED'` together with
+`tx_state = 'NOT_BUILT'`. The `tx_state` tri-state (`NOT_BUILT` / `BUILT` / `PURGED`) is the
+revision-3 addition that distinguishes _"no transaction was ever built"_ from _"a transaction was
+built and has been purged"_. **No execution state was added**, because a state is a lifecycle
+position and this is a property of one artifact.
+
+The rule, restated against the real enum and the real columns:
 
 ```
-IF state = 'CONFIRMED'      -> plan_json retained permanently (it explains a real on-chain tx);
-                               unsigned_tx_b64 purged 90 d after confirmed_at
+IF state = 'CONFIRMED'
+    -> plan_json retained permanently (it explains a real on-chain tx)
+    -> unsigned_tx_b64 purged 90 d after terminal_at  (tx_state 'BUILT' -> 'PURGED')
 IF state IN ('FAILED','EXPIRED')
-                            -> both purged 90 d after the terminal timestamp
-IF state = 'UNKNOWN'        -> NOTHING is purged; the outcome is unresolved and the artifact
-                               is evidence. Purge only after reconciliation resolves it.
-IF state = 'REJECTED' (pre-build)
-                            -> both purged at 30 d
+    -> both purged 90 d after terminal_at
+IF state = 'UNKNOWN'
+    -> NOTHING is purged; the outcome is unresolved and the artifact is evidence.
+       Purge only after reconciliation resolves it. Enforced by
+       CHECK (tx_state <> 'PURGED' OR terminal_at IS NOT NULL) — UNKNOWN is non-terminal.
+IF state = 'FAILED' AND tx_state = 'NOT_BUILT'   <-- the case revision 2 called 'REJECTED'
+    -> nothing was built, so there is nothing to purge. plan_json (if any) purges on the
+       ordinary 90-day schedule; unsigned_tx_b64 is already NULL.
 ```
 
 **A never-submitted plan must never be retained under the justification "it is public anyway".**
 That justification is false and it was the root of the previous misclassification.
+
+**Why not add a `REJECTED` state to make revision 2's wording true?** Because a state must have a
+lifecycle: entry conditions, exit transitions, and a place in the transition table. Adding one to
+satisfy a sentence would create a state whose transitions are unjustified — the review explicitly
+forbade introducing an execution state without that justification. The artifact property
+(`tx_state`) is the honest representation, and it is testable: the validator attempts all 24
+`(state, tx_state)` pairs and compares them against §2.10.2.
 
 #### 3.5.2 Why not encrypt `plan_json` / `unsigned_tx_b64`?
 
@@ -302,9 +454,9 @@ not yet known to any counterparty.
 
 ---
 
-## 5. Retention made executable: the `intent_secrets` split
+## 5. Retention made executable: the `intent_secrets` / `intent_commitments` split
 
-### 5.1 Why the split is required
+### 5.1 Why two tables, not one — the R3-02 correction
 
 The stated policy is: _purge the ciphertext after 90 days, keep the commitment and audit history._
 Against a single `trading_intents` table this is impossible:
@@ -315,56 +467,125 @@ Against a single `trading_intents` table this is impossible:
 - `intents.id` is an FK target for `rfq_sessions`, `routing_decisions`, `executions` — all of
   which must survive for audit.
 
-The fix is a **separable table whose row can be deleted without breaking any reference**:
+Revision 2's fix was a separable `intent_secrets` table. **It was still wrong**, and the review
+caught it: that table held the deletable ciphertext _and_ the permanently-retained
+`commitment_salt` in the same row. The retention `DELETE` — the one statement the whole design
+exists to make possible — would have destroyed the salt, and with it the ability to re-verify any
+historical receipt.
+
+**One row cannot have two retention rules.** The salt therefore moves to its own table,
+`intent_commitments`, which has **no delete path of any kind**:
 
 ```sql
+-- Deletable: bounded retention, one row per intent, no permanent field inside.
 CREATE TABLE intent_secrets (
   intent_id       uuid PRIMARY KEY REFERENCES intents(id) ON DELETE CASCADE,
-  ciphertext      bytea  NOT NULL,
-  nonce           bytea  NOT NULL,
+  ciphertext      bytea    NOT NULL,
+  nonce           bytea    NOT NULL,
   key_version     smallint NOT NULL,
-  commitment_salt bytea  NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+-- Permanent: the commitment and its salt. The retention job has no statement for
+-- this table, no grant on it, and an append-only trigger over it.
+CREATE TABLE intent_commitments (
+  intent_id       uuid PRIMARY KEY REFERENCES intents(id) ON DELETE RESTRICT,
+  commitment_salt bytea    NOT NULL CHECK (octet_length(commitment_salt) = 32),
+  commitment      text     NOT NULL CHECK (char_length(commitment) = 64),
+  salt_created_at timestamptz NOT NULL DEFAULT now()
 );
 ```
 
-Deleting the `intent_secrets` row purges every secret term and leaves the commitment, the state
-machine, the receipts and the audit trail intact. The retention job is then a single statement:
+Deleting the `intent_secrets` row purges every secret term and leaves the commitment, the salt, the
+state machine, the receipts and the audit trail intact. The retention job's ciphertext statement is
+then a single `DELETE`:
 
 ```sql
 DELETE FROM intent_secrets WHERE intent_id IN (
   SELECT id FROM intents
-  WHERE state IN ('SETTLED','CANCELLED','EXPIRED','FAILED','REJECTED')
+  WHERE terminal_at IS NOT NULL
     AND terminal_at < now() - interval '90 days'
 );
 ```
 
 **That is what "executable" means.** Revision 1's policy was a table of intentions with no
-statement that could implement it.
+statement that could implement it. Revision 2's had a statement that destroyed the evidence.
+
+#### 5.1.1 The salt's authorization surface
+
+The salt is the one value that must never leak _and_ never disappear. It is anti-enumeration
+material: it is not a key, but with it an attacker who can guess candidate terms can confirm a
+guess offline. Both properties — permanent retention and restricted readability — are enforced:
+
+| Who                          | Read?              | How, and under what authorization                                                                           |
+| ---------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| App service role             | **yes**            | Only inside receipt verification; every read emits an `audit_events` row with action `commitment_salt.read` |
+| Owning trader                | **yes** (own only) | `GET /api/intents/:id/commitment`, authenticated as `intents.owner_user_id`                                 |
+| Operator / auditor role      | **yes**            | Break-glass, audited, same event as above                                                                   |
+| Market makers (any endpoint) | **no**             | No MM-facing route reads the table; the RFQ payload never contains it                                       |
+| Public API / unauthenticated | **no**             | No route exists                                                                                             |
+| **Retention role**           | **no**             | No grant of any kind on `intent_commitments` (§2.14.1), asserted by `has_table_privilege`                   |
+
+**The salt is never published on-chain.** The commitment is written into the transaction memo; the
+salt is not. A published salt would make the commitment useless as anti-enumeration material —
+anyone could brute-force candidate terms against it. `08_PRIVACY_MODEL.md` §4.3 and
+`13_DATABASE_DESIGN.md` §2.5.3 state the same, and the memo payload is asserted not to contain it.
+
+**Historical receipt verification works after the ciphertext is gone**, because the ciphertext was
+never an input to it. Verification recomputes
+`SHA256(canonical_json({commitment_salt, market_id, outcome, side, in_amount_raw, min_out_raw, expires_at}))`
+from the salt **plus terms the verifier already has** — from the receipt, the memo and the chain.
+The ciphertext is the _source_ of those terms at trade time; the receipt is the source at
+verification time.
+
+**Three independent enforcement mechanisms**, because permanent data is the one category where a
+single mistake is unrecoverable:
+
+1. **No statement** — the retention job (§2.14.1) contains no reference to `intent_commitments`.
+2. **No grant** — `shroudx_retention` has no privilege on the table; even an injected `DELETE`
+   would fail at authorization.
+3. **Append-only trigger** — `reject_mutation()` refuses `UPDATE` and `DELETE` at the row level.
+
+Each is separately tested, and negative control N-11 injects the `DELETE` the review asked about.
+**Excluding the row from deletion was explicitly rejected as the mechanism:** a rule that says
+"delete everything except this one row" is a rule that a future edit silently breaks. A table with
+no delete path cannot be broken by editing a `WHERE` clause.
+
+**Schema assertion proving the two are separable.** The validator runs the _actual_ retention job
+from `13_DATABASE_DESIGN.md` §2.14.1 against an aged terminal intent and asserts the end state in
+one query: ciphertext row count `0`, salt `octet_length = 32`, salt bytes unchanged. Negative
+control N-11 adds `DELETE FROM intent_commitments` to that job and the run fails.
 
 ### 5.2 Retention schedule (all tables)
 
-| Data                                                            | Retention           | Mechanism                                                                       | Verified by                              |
-| --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- |
-| `intent_secrets`                                                | terminal + 90 d     | `DELETE` (statement above)                                                      | `retention/intent-secrets-purge.test.ts` |
-| `intents` plaintext mirrors (`outcome`, `side`, `owner_wallet`) | terminal + 90 d     | `UPDATE ... SET outcome=NULL` — **requires nullable columns**                   | `retention/mirror-purge.test.ts`         |
-| `intents.commitment`, `state`, `created_at`                     | permanent           | —                                                                               | —                                        |
-| `rfq_sessions`, `rfq_participants`, `quotes`                    | 1 y                 | `DELETE`                                                                        | `retention/rfq-purge.test.ts`            |
-| `routing_decisions.candidates_json`                             | 1 y                 | `UPDATE SET candidates_json = '[]'` (keep the decision, drop the losing quotes) | `retention/candidates-purge.test.ts`     |
-| `routing_decisions` (rest)                                      | permanent           | —                                                                               | —                                        |
-| `executions.unsigned_tx_b64`                                    | 90 d after terminal | `UPDATE SET unsigned_tx_b64 = NULL` (nullable)                                  | `retention/tx-purge.test.ts`             |
-| `executions.error_detail`                                       | 30 d                | `UPDATE SET error_detail = NULL`                                                | `retention/error-purge.test.ts`          |
-| `executions.plan_json` (confirmed)                              | permanent           | —                                                                               | —                                        |
-| `receipts`, `receipt_verifications`                             | permanent           | —                                                                               | —                                        |
-| `domain_events`, `audit_events`                                 | 1 y                 | archive to cold storage                                                         | `retention/event-archive.test.ts`        |
-| Backups                                                         | ≤ 35 d              | managed-Postgres schedule                                                       | operator runbook                         |
+| Data                                                         | Retention             | Mechanism                                                                                 | Verified by                                                                    |
+| ------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `intent_secrets`                                             | terminal + 90 d       | `DELETE` (§2.14.1 R1)                                                                     | validator: real retention job + N-11                                           |
+| `intents.owner_wallet`                                       | terminal + 90 d       | `UPDATE SET owner_wallet = NULL, wallet_purged_at = now()` — **requires nullable column** | validator: `R3-04: owner_wallet purge with its marker`                         |
+| `intents.outcome`, `intents.side`, `intents.expires_at`      | terminal + 90 d       | `UPDATE ... SET ... = NULL, mirrors_purged_at = now()` — **requires nullable columns**    | validator: `intent mirrors can be purged once explicitly flagged`              |
+| `intents.commitment`, `state`, `created_at`, `owner_user_id` | permanent             | —                                                                                         | —                                                                              |
+| **`intent_commitments` (salt + commitment)**                 | **permanent**         | **no delete path exists** (three mechanisms, §5.1.1)                                      | validator + negative control N-11                                              |
+| `rfq_sessions`, `rfq_participants`, `quotes`                 | 1 y                   | `DELETE` (§2.14.1 R8)                                                                     | `retention/rfq-purge.test.ts`                                                  |
+| `routing_decisions.candidates_json`                          | 1 y                   | `UPDATE SET candidates_json = '[]'` (keep the decision, drop the losing quotes)           | validator: `R7` in the job                                                     |
+| `routing_decisions` (rest)                                   | permanent             | —                                                                                         | —                                                                              |
+| `executions.unsigned_tx_b64`                                 | 90 d after terminal   | `UPDATE SET unsigned_tx_b64 = NULL, tx_state = 'PURGED', tx_purged_at = now()`            | validator: `R3-03: transaction purged with tx_state and marker moved together` |
+| `executions.plan_json`                                       | 90 d unless confirmed | `UPDATE SET plan_json = NULL, plan_purged_at = now()`                                     | validator: `confirmed plan kept` in the end-state assertion                    |
+| `executions.error_detail`                                    | 30 d                  | `UPDATE SET error_detail = NULL, error_purged_at = now()`                                 | validator: `R6` in the job                                                     |
+| `receipts`, `receipt_verifications`                          | permanent             | — (append-only trigger)                                                                   | validator: `receipts UPDATE/DELETE rejected`                                   |
+| `domain_events`, `audit_events`                              | 1 y                   | archive to cold storage                                                                   | `retention/event-archive.test.ts`                                              |
+| Backups                                                      | ≤ 35 d                | managed-Postgres schedule                                                                 | operator runbook                                                               |
 
-**Mirror purge requires the mirror columns to be nullable.** `outcome`/`side` are currently
-`NOT NULL`. Making them nullable is a schema change that this ADR mandates, and the
-`CHECK (state NOT IN ('SETTLED',...) OR outcome IS NOT NULL)` style constraint would defeat the
-purge — so the invariant is enforced by the state machine, not by a column constraint. This is a
-deliberate trade: **we accept that a purged row is less self-describing, in exchange for the purge
-actually being possible.**
+**Every row above that claims "purged" is backed by an executable statement in §2.14.1 and by a
+validator assertion that ran it.** The earlier version of this table cited test filenames that do
+not exist yet (P2 is not implemented); the entries that remain as future tests are marked with a
+`.test.ts` name and no assertion, which is the honest distinction between _designed_ and _tested_.
+
+**Mirror purge requires the mirror columns to be nullable.** `outcome`/`side` are nullable in the
+revision-3 schema and paired with `mirrors_purged_at` by two `CHECK`s, so a half-purge is
+unrepresentable. A `CHECK (state NOT IN ('SETTLED',...) OR outcome IS NOT NULL)` style constraint
+would have defeated the purge; the pairing constraint is what replaced it. This is a deliberate
+trade: **we accept that a purged row is less self-describing, in exchange for the purge actually
+being possible and its occurrence being recorded.**
 
 ### 5.3 Deletion on user request
 
@@ -447,11 +668,23 @@ against it and confirm the exact values. For typical trade sizes that search is 
 commitment leaks the same values to anyone who can enumerate candidates.
 
 **Resolution:** the commitment must include a **random 32-byte salt**
-(`intent_secrets.commitment_salt`, generated at intent creation, never published). With the salt,
+(`intent_commitments.commitment_salt`, generated at intent creation, never published). With the salt,
 the commitment is still a binding commitment (the platform cannot change the terms after the fact)
 but it is no longer an enumerable oracle without the salt. The salt is retained permanently —
 deleting it would destroy the ability to verify historical receipts — and it is not a secret in the
 key-management sense, only an anti-enumeration value.
+
+**Where the salt lives, corrected in revision 3 (R3-02).** Revision 2 stored it in
+`intent_secrets`, alongside the ciphertext that the retention job deletes. That would have destroyed
+the salt 90 days after the intent went terminal, which is precisely when historical receipt
+verification needs it. The salt now lives in `intent_commitments` — a table with no delete path
+(§5.1.1) — and `intent_secrets` holds only the ciphertext, nonce and key version. The two tables
+have opposite retention rules and are therefore separate tables.
+
+**The salt is never published on-chain.** The memo carries the commitment digest only. A published
+salt would make the commitment enumerable again, defeating the entire fix. It is also never included
+in a receipt, an API response to a market maker, or a log line; its read paths and authorizations are
+enumerated in §5.1.1.
 
 This is a **real privacy defect in revision 1** and it is escalated as **OQ-9** with the evidence
 needed to close it (a test demonstrating that a commitment without the salt is enumerable, and that
@@ -478,13 +711,16 @@ the salted form is not).
 
 ## 9. Documents that must be corrected to match this ADR
 
-| Document                        | Required correction                                                          | Owner                   |
-| ------------------------------- | ---------------------------------------------------------------------------- | ----------------------- |
-| `08_PRIVACY_MODEL.md` §4.2/§4.4 | remove `min_out_raw` from the quote payload; add the commitment salt to §4.3 | doc fix                 |
-| `08_PRIVACY_MODEL.md` §8        | replace the guarantee with §2.1 of this ADR                                  | doc fix                 |
-| `11_SYSTEM_ARCHITECTURE.md` §8  | remove "never persisted" (done in this revision package)                     | doc fix                 |
-| `13_DATABASE_DESIGN.md`         | adopt `intents` + `intent_secrets`; nullable mirror/purge columns            | revised in this package |
-| `14_API_DESIGN.md`              | confirm no endpoint returns `plan_json`/`unsigned_tx_b64` pre-settlement     | to verify at P2         |
+| Document                                            | Required correction                                                                                                                                                                                                                    | Owner                   |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `08_PRIVACY_MODEL.md` §2, §4.2, §4.3, §4.4, §8, §10 | participating vs non-participating MM split (R3-01); remove `min_out_raw` from the quote payload; salt lives in `intent_commitments` and is never published; replace the guarantee with §2.1 of this ADR; `owner_wallet` purge (R3-04) | doc fix                 |
+| `11_SYSTEM_ARCHITECTURE.md` §5, §7.1, §8, §9        | participating-MM disclosure (R3-01); remove "never persisted"; retention table must match §5.2                                                                                                                                         | doc fix                 |
+| `06_PRODUCT_REQUIREMENTS.md` §2.1                   | the size disclosure to participating MMs is a product statement, not a footnote (R3-01)                                                                                                                                                | doc fix                 |
+| `07_THREAT_MODEL.md` T-10                           | privacy threat must distinguish participating from non-participating MMs (R3-01)                                                                                                                                                       | doc fix                 |
+| `09_TRUST_ASSUMPTIONS.md` §5                        | the operator is inside the trust boundary; no claim of protection from it (R3-01)                                                                                                                                                      | doc fix                 |
+| `13_DATABASE_DESIGN.md`                             | adopted: `intents` + `intent_secrets` + `intent_commitments`, nullable mirror/purge columns, `tx_state` tri-state                                                                                                                      | revised in this package |
+| `14_API_DESIGN.md`                                  | confirm no endpoint returns `plan_json`/`unsigned_tx_b64` pre-settlement; confirm no MM route returns the salt                                                                                                                         | to verify at P2         |
+| `22_P2_REVIEW_PACKAGE.md`                           | the R3 corrections table and the current evidence counts                                                                                                                                                                               | revised in this package |
 
 ---
 
@@ -509,18 +745,33 @@ the salted form is not).
 - Backups retain deleted secrets for up to 35 days.
 - Cross-MM quote confidentiality is an authorization property, not a cryptographic one.
 - Making the intent mirrors nullable weakens per-row self-description after purge.
+- **A participating MM learns the RFQ size** (R3-01). This is the largest privacy concession in the
+  design and it is unavoidable: a market maker cannot price a size it is not told. Revision 2
+  described size as "withheld from market makers", which was false for exactly the MMs that matter.
+- **The backend operator is inside the trust boundary.** No claim is made that SHROUDX protects a
+  user's terms from the operator, because the operator must decrypt them to build the transaction.
+- **The salt's permanent retention is a durable obligation.** It can never be deleted, so a
+  compromise of the database plus a candidate-term guess set is a permanent risk. That is accepted
+  in exchange for historical receipt verifiability; the salt is not published and its reads are
+  audited (§5.1.1).
 
 ---
 
 ## 11. Approval requested
 
 1. **§2.1** — that this is the only privacy guarantee the product may state.
-2. **§2.2** — that the four retired claims must not reappear.
-3. **§3** — the per-field inventory, including that `plan_json`, `unsigned_tx_b64`,
+2. **§2.2** — that the retired claims must not reappear, including the revision-3 additions.
+3. **§2.3.1** — the normative participating-vs-non-participating disclosure table, and the
+   statement that the wallet address becomes visible at broadcast and in no other platform way.
+4. **§3** — the per-field inventory, including that `plan_json`, `unsigned_tx_b64`,
    `candidates_json`, `amm_quote_json` and `quotes.*_raw` are **plaintext at rest**.
-4. **§3.5.1** — state-dependent retention for pre-settlement artifacts, and that a never-submitted
-   plan is not "public".
-5. **§5.1** — the `intent_secrets` split as the mechanism that makes retention executable, and the
-   nullable-mirror trade-off.
-6. **§7.1 / §7.2** — the two defects and their fixes (quote payload, commitment salt).
-7. **OQ-8** — whether pre-settlement artifacts must be encrypted, and **OQ-9** — commitment salt.
+5. **§3.2.1** — that `owner_wallet` is purged with an explicit marker, and that this is not
+   anonymisation.
+6. **§3.5.1** — state-dependent retention for pre-settlement artifacts expressed against the real
+   execution enum (`FAILED` + `NOT_BUILT`, **not** a nonexistent `REJECTED` state), and that a
+   never-submitted plan is not "public".
+7. **§5.1** — the `intent_secrets` / `intent_commitments` split as the mechanism that makes
+   retention executable without destroying the salt, and the nullable-mirror trade-off.
+8. **§5.1.1** — the salt's authorization surface and the three enforcement mechanisms.
+9. **§7.1 / §7.2** — the two defects and their fixes (quote payload, commitment salt).
+10. **OQ-8** — whether pre-settlement artifacts must be encrypted, and **OQ-9** — commitment salt.

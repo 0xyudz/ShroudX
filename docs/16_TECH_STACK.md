@@ -49,13 +49,13 @@ npm registry on 2026-12-05 (`03_DEPENDENCY_AUDIT.md`).
 
 ## 5. Cryptography
 
-| Concern     | Choice                                            | Why                                                                                                 |
-| ----------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| AEAD        | **XChaCha20-Poly1305** via `@noble/ciphers` 2.4.0 | 192-bit random nonce removes nonce-reuse risk; audited, pure-JS, identical in browser and Node      |
-| KDF         | **HKDF-SHA-256** via `@noble/hashes`              | Standard per-intent key derivation                                                                  |
-| Commitments | **SHA-256** via `@noble/hashes`                   | Cheap, collision-resistant                                                                          |
-| Signatures  | **Ed25519** via `@noble/curves` 2.4.0             | Matches Solana wallet signing; one verification path for traders and MMs                            |
-| Rejected    | threshold encryption, TEE, ZK, FHE, MPC           | See `08_PRIVACY_MODEL.md` §6 — none adds a real guarantee for this threat model within the deadline |
+| Concern     | Choice                                                                              | Why                                                                                                                                                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AEAD        | **XChaCha20-Poly1305** via `@noble/ciphers` 2.4.0                                   | 192-bit random nonce removes nonce-reuse risk; audited, pure-JS, identical in browser and Node                                                                                                                                     |
+| KDF         | **HKDF-SHA-256** via `@noble/hashes`                                                | Standard per-intent key derivation                                                                                                                                                                                                 |
+| Commitments | **SHA-256** via `@noble/hashes`, over canonical JSON **plus a random 32-byte salt** | Cheap, collision-resistant. **The salt is not optional** (R3-02): an unsalted commitment over `amount_raw`/`min_out_raw` is a key-independent offline oracle published on-chain. Salt retained permanently in `intent_commitments` |
+| Signatures  | **Ed25519** via `@noble/curves` 2.4.0                                               | Matches Solana wallet signing; one verification path for traders and MMs                                                                                                                                                           |
+| Rejected    | threshold encryption, TEE, ZK, FHE, MPC                                             | See `08_PRIVACY_MODEL.md` §6 — none adds a real guarantee for this threat model within the deadline                                                                                                                                |
 
 **Rule: no custom cryptography.** Only these primitives, behind `packages/crypto`.
 

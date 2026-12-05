@@ -37,8 +37,12 @@ requires it, with the compression stated explicitly.
 
 ### P4 — PREDICT adapter (critical path)
 
-9. Vendor the official quote helper + attribution + golden test.
-10. `listMarkets` (batched), `getMarket`, `quoteSwap`, program-data-hash check.
+9. ~~Vendor the official quote helper + attribution + golden test.~~ **BLOCKED (OQ-1, revision 3).**
+   There is no official quote helper to vendor (`05_INTEGRATION_VERIFICATION_PM_AMM.md` §2.3.1).
+   This step becomes "implement or select an exact-quote primitive" and cannot start until OQ-1 is
+   decided — and it gates step 10, the routing optimizer, and every settlement path.
+10. `listMarkets` (batched), `getMarket`, program-data-hash check. **`quoteSwap` removed from
+    this step** — it is step 9's blocked deliverable, not an SDK call.
 11. `buildSettlementTx` (ATA×2 + `pm_amm::swap` + SPL transfer + memo) + **decode-and-assert**
     test on the built instruction list.
 12. `simulateTransaction` preflight; error-code mapping.

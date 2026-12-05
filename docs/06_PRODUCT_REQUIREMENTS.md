@@ -31,18 +31,41 @@ A **private intent execution layer** in front of PREDICT pm-AMM:
 
 ### 2.1 Non-negotiable product truth
 
-- **PREDICT pm-AMM is the pricing substrate for every intent and the counterparty of last
-  resort.** No intent may be routed without a fresh, curve-derived AMM baseline quote, and an
-  MM leg is only admissible if it beats that baseline at the traded size. The AMM-only plan is
-  always available, so the product works with zero market makers.
+- **PREDICT pm-AMM is the pricing substrate for every routable intent and the counterparty of last
+  resort _when the market is executable_.** No intent may be routed without a fresh, curve-derived
+  AMM baseline quote, and an MM leg is only admissible if it beats that baseline at the traded
+  size. **The AMM-only plan is available only when the AMM eligibility prerequisites hold**
+  (`13_DATABASE_DESIGN.md` §2.7.2, E1–E8) — it is not unconditionally available, and the product
+  must not say it is.
 - **There is no minimum AMM share.** A market maker that beats the AMM at the traded size may
   take 100% of an intent; forcing an inferior fill to satisfy a ratio would violate the
   product's core promise (best execution under the trader's constraints). See `ADR-0008`,
   which supersedes the rejected 25% floor.
-- If no market maker quotes, the trade still executes against pm-AMM. This is a normal
-  degraded path, not a mock.
+- If no market maker quotes **and the baseline is available**, the trade still executes against
+  pm-AMM. This is a normal degraded path, not a mock.
+- **If the baseline is unavailable, no route is produced.** The product fails closed with a typed
+  reason. It does not fall back to an approximate price, does not substitute a preview helper for an
+  exact quote, and **does not promise an AMM fallback when the market is not executable**. A market
+  missing `creator_usdc` or `dao_usdc`, or one whose reserve snapshot has aged out, is not tradeable
+  in v1 — and the UI says so rather than failing at signature time.
+- **A participating market maker receives the market, the direction and the RFQ size.** This is
+  required to quote and is disclosed to the user, not buried. A market maker never receives the
+  trader's wallet address before broadcast, the trader's limit price, or another MM's quote.
+- **The backend operator can read every intent term.** SHROUDX does not protect a user's
+  information from the operator, and no product surface may imply otherwise.
 - Privacy claims are bounded and stated in `08_PRIVACY_MODEL.md`. The product is **not**
-  described as anonymous.
+  described as anonymous, untraceable, fully confidential, or trustless.
+
+**Why the availability wording is this careful (R3-05, R3-06).** Revision 2 said the AMM-only plan
+was "always available, so the product works with zero market makers". That claim is false today:
+there is **no exact AMM quote primitive** (OQ-1), so no baseline can be computed, so no plan can be
+routed. It is also false in principle for markets that fail an eligibility prerequisite. Stating it
+unconditionally would have put a promise in the product requirements that the architecture cannot
+keep — exactly the class of defect this revision exists to remove.
+
+**The honest v1 position:** an intent can be **accepted** while OQ-1 is open, but it cannot be
+**routed**. Acceptance commits to an attempt; routing fails closed with `AMM_BASELINE_REQUIRED`.
+The UI must present this as "we cannot price this market yet", never as "your trade is in progress".
 
 ## 3. Users
 
@@ -95,9 +118,14 @@ Requirement IDs are stable and referenced by `12_FEATURE_ACCEPTANCE_CRITERIA.md`
 
 ### MODULE D — RFQ engine
 
-- **D1** Open RFQ for an intent; snapshot the AMM baseline quote at open time.
+- **D1** Open RFQ for an intent; **attempt** to snapshot the AMM baseline quote at open time and
+  record the outcome as an explicit state (`PENDING`/`AVAILABLE`/`STALE`/`UNAVAILABLE` with a typed
+  reason). **Today the outcome is `UNAVAILABLE` with reason `QUOTE_PRIMITIVE_UNAVAILABLE`** — there
+  is no exact quote primitive (OQ-1). The RFQ may still open; routing will fail closed.
 - **D2** Select eligible MMs (supported market/outcome, healthy, not suspended, rate budget).
-- **D3** Broadcast a **minimized** RFQ payload (no trader identity, no wallet).
+- **D3** Broadcast a **minimized** RFQ payload: **market, direction, RFQ size, quote window — and
+  nothing else.** No trader identity, no wallet, no limit price, no other MM's quote, no salt. The
+  payload is an allow-list, not a denylist, so a new field cannot leak by default.
 - **D4** Accept only Ed25519-signed quotes from registered MM keys.
 - **D5** Validate: signature, nonce, expiry, market match, direction match, notional cap,
   min-output floor, duplicate submission.
@@ -115,18 +143,26 @@ Requirement IDs are stable and referenced by `12_FEATURE_ACCEPTANCE_CRITERIA.md`
   rate, uptime. No synthetic reputation.
 - **E5** Health monitoring, rate limiting, abuse detection, operator suspension.
 - **E6** MM dashboard shows only that MM's own data.
+- **E7** An MM sees only the RFQs it participates in. It cannot enumerate other RFQs, other MMs, or
+  any intent it was not notified about.
 
 ### MODULE F — Quote selection & price improvement
 
 - **F1** Best valid quote selection, deterministic.
 - **F2** Enforce min output, slippage, expiry, fee transparency.
-- **F3** Price improvement = blended output − AMM baseline output, computed and displayed.
+- **F3** Price improvement = total plan output − AMM baseline output, computed and displayed.
+  **The baseline is mandatory and must be `AVAILABLE`; without it there is no improvement figure and
+  no route.** The calculation must reflect the actual execution mode (AMM-only, MM-only or split)
+  and must never imply the AMM executed when it did not.
 - **F4** Selection is explainable: every candidate, its score, and why it lost.
 - **F5** Quote is immutable once validated; any field change invalidates the signature.
 
 ### MODULE G — pm-AMM execution
 
-- **G1** Quote the AMM using only the vendored official helper (rescaled reserves).
+- **G1** Quote the AMM with an **exact, fee- and accrual-correct primitive in integer base units**.
+  **No such primitive exists in `@pm-amm/sdk` 0.2.0** — `estimateSwapOutput` is `number`-typed and
+  documented "client-side, for preview", and must **not** be substituted. Resolution is OQ-1; until
+  it is closed, no AMM leg can be quoted or built.
 - **G2** Build a real transaction: ATA idempotent ix ×2, `pm_amm::swap`, SPL transfers,
   memo with commitment. Verified against the shipped IDL.
 - **G3** Validate accounts, mints, decimals, program id before signing.
@@ -174,18 +210,18 @@ Requirement IDs are stable and referenced by `12_FEATURE_ACCEPTANCE_CRITERIA.md`
 
 ## 5. Non-functional requirements
 
-| ID  | Requirement                                                             |
-| --- | ----------------------------------------------------------------------- |
-| N1  | Strict TypeScript; no `any` in domain/integration code                  |
-| N2  | All config validated at boot; fail closed on missing/invalid            |
-| N3  | Every mutating route authenticated + authorized + rate limited          |
-| N4  | p95 API latency < 400 ms (excluding RPC)                                |
-| N5  | Bounded retries with exponential backoff + circuit breaker on RPC       |
-| N6  | Graceful shutdown; in-flight settlements never abandoned mid-sign       |
-| N7  | Structured JSON logs with an allow-listed field set                     |
-| N8  | 100% of domain state transitions covered by unit tests                  |
-| N9  | Devnet end-to-end test proves a real pm-AMM swap + receipt verification |
-| N10 | No mainnet execution without explicit written approval                  |
+| ID  | Requirement                                                                                                                                                                                                                    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| N1  | Strict TypeScript; no `any` in domain/integration code                                                                                                                                                                         |
+| N2  | All config validated at boot; fail closed on missing/invalid                                                                                                                                                                   |
+| N3  | Every mutating route authenticated + authorized + rate limited                                                                                                                                                                 |
+| N4  | p95 API latency < 400 ms (excluding RPC)                                                                                                                                                                                       |
+| N5  | Bounded retries with exponential backoff + circuit breaker on RPC                                                                                                                                                              |
+| N6  | Graceful shutdown; in-flight settlements never abandoned mid-sign                                                                                                                                                              |
+| N7  | Structured JSON logs with an allow-listed field set                                                                                                                                                                            |
+| N8  | 100% of domain state transitions covered by unit tests                                                                                                                                                                         |
+| N9  | Devnet end-to-end test proves a real pm-AMM swap + receipt verification. **Status: NOT PROVEN** — no devnet transaction has been submitted or confirmed; the RPC faucet is closed (TD-11). This requirement is unmet, not met. |
+| N10 | No mainnet execution without explicit written approval                                                                                                                                                                         |
 
 ## 6. Explicit non-goals (v1)
 
