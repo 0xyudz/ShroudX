@@ -644,9 +644,10 @@ All matched files use Prettier code style!
       Tests  22 passed (22)
 ```
 
-**Exit code: 0.** The clone was of commit `fdf7248` (revision 4). Every count in §8.1–§8.5 reproduces
-identically in the clone, which is the point: the numbers in this report are properties of the
-committed tree, not of this working directory.
+**Exit code: 0.** The clone was of commit `d6830ca` (revision 4 plus the §4.1 cross-reference sweep).
+Every count in §8.1–§8.6 reproduces identically in the clone, which is the point: the numbers in this
+report are properties of the committed tree, not of this working directory. A clone of the earlier
+`fdf7248` was also verified at exit 0 with the same counts; `d6830ca` is the final tree.
 
 **What this does not prove.** That GitHub Actions has run. It has not — there is no remote configured
 (B4). A local clone is the strongest available substitute for a CI run, and it is not the same thing as
