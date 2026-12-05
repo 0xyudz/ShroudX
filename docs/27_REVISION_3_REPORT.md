@@ -195,7 +195,7 @@ consistency, and §5 states the limit.
 
 | Category                     | Count  | Notes                                                                                                                                    |
 | ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Markdown documents revised   | **31** | 3 ADRs + 24 `docs/*.md` + 4 root status/changelog files. Counted from `git status`, not estimated                                        |
+| Markdown documents revised   | **32** | 3 ADRs + 25 `docs/*.md` (incl. `README.md`) + 4 root status/changelog files. Counted from the commit, not estimated                      |
 | Markdown documents added     | **1**  | This report (`docs/27_REVISION_3_REPORT.md`)                                                                                             |
 | New scripts                  | **2**  | `check-banned-claims.mjs`, `check-banned-claims.negtest.mjs`                                                                             |
 | New data files               | **1**  | `banned-claims-baseline.json` (147 reviewed entries)                                                                                     |
