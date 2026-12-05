@@ -684,10 +684,16 @@ All matched files use Prettier code style!
       Tests  22 passed (22)
 ```
 
-**Exit code: 0.** The clone was of commit `d6830ca` (revision 4 plus the §4.1 cross-reference sweep).
-Every count in §8.1–§8.6 reproduces identically in the clone, which is the point: the numbers in this
-report are properties of the committed tree, not of this working directory. A clone of the earlier
-`fdf7248` was also verified at exit 0 with the same counts; `d6830ca` is the final tree.
+**Exit code: 0.** The clone was of commit `8ef0b6a` (revision 4 plus both follow-up sweeps). Every
+count in §8.1–§8.6 reproduces identically in the clone, which is the point: the numbers in this report
+are properties of the committed tree, not of this working directory. Clones of the two earlier
+revision-4 commits (`fdf7248`, `d6830ca`) were also verified at exit 0 with the same counts;
+`8ef0b6a` is the final tree.
+
+**Three separate clean-clone runs were needed because the first two were not the end of the
+revision.** Each follow-up sweep — the cross-reference sweep (§4.1) and the ADR-header sweep (§4.1,
+defects 13–14) — changed files after the previous clone had already passed. A green clone is evidence
+about the commit it cloned and about nothing later.
 
 **What this does not prove.** That GitHub Actions has run. It has not — there is no remote configured
 (B4). A local clone is the strongest available substitute for a CI run, and it is not the same thing as
