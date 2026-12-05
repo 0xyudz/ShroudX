@@ -150,50 +150,192 @@ stored       = { key_version, nonce, ciphertext, intent_id }   -- in `intent_sec
   after the retention window without destroying the commitment, the state machine, or the FK
   targets for RFQ/routing/execution/receipt history (`ADR-0006` §5.1).
 
-### 4.3 Commitment
+### 4.3 Commitment — THE canonical definition
+
+This subsection is the **single authoritative specification** of the intent commitment. Every other
+document that mentions a commitment (`13_DATABASE_DESIGN.md` §2.5.3, `ADR-0006` §7.2,
+`14_API_SPECIFICATION.md` §3.14, `18_RECEIPT_SPECIFICATION.md`) **references** this section and must
+not restate the formula. Revision 3 had five different paraphrases of it across five documents and no
+byte-level definition at all — R4-02.
+
+#### 4.3.1 The two commitments
 
 ```
-intent_commitment = SHA256(canonical_json({ commitment_salt, intent_id, market, outcome, side,
-                                            amount_raw, min_out_raw, expiry, mm_allowlist }))
+amount_commitment  = SHA-256( "shroudx.intent.amount.v1" ‖ 0x00
+                              ‖ UTF8(intent_id) ‖ 0x00
+                              ‖ UTF8(in_amount_raw) ‖ 0x00
+                              ‖ UTF8(min_out_raw) )
+
+mm_allowlist_hash  = SHA-256( "shroudx.intent.mm_allowlist.v1" ‖ 0x00
+                              ‖ UTF8( join(sorted(mm_ids), ",") ) )
+
+commitment         = SHA-256( "shroudx.intent.commitment.v1" ‖ 0x00
+                              ‖ salt[32] ‖ 0x00
+                              ‖ UTF8(canonical_terms_json) )
 ```
 
-where `commitment_salt` is **32 random bytes** generated at intent creation and stored in
-`intent_commitments.commitment_salt`. It is never published and never leaves the platform.
+`‖` is byte concatenation; `0x00` is a **single zero byte** and is the domain/field separator.
+`SHA-256` output is rendered as **64 lowercase hex characters**, never base64, never uppercase.
 
-**Where the salt lives, and why it is a separate table (R3-02).** Revision 2 stored the salt in
-`intent_secrets`, next to the ciphertext that the retention job deletes 90 days after the intent
-goes terminal. That would have destroyed the salt at exactly the moment historical receipt
-verification needs it. The salt now lives in `intent_commitments` — a table with **no delete path at
-all** — while `intent_secrets` holds only the ciphertext, nonce and key version. One row cannot have
-two retention rules; two tables can.
+#### 4.3.2 Exact field list, ordering and encoding of `canonical_terms_json`
 
-| Property                                 | How                                                                                                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Never published on-chain**             | The memo carries the 32-byte commitment digest only. A published salt would restore the enumeration oracle.                                                                                |
-| **Never in a receipt**                   | `receipts` records the commitment and the baseline; the salt is not a receipt field and is not returned by any receipt endpoint.                                                           |
-| **Never to a market maker**              | No MM-facing route reads `intent_commitments`.                                                                                                                                             |
-| **Readable by**                          | The app service role (only during receipt verification, every read audited as `commitment_salt.read`), the owning trader, and an operator/auditor break-glass. **Not** the retention role. |
-| **Permanent**                            | Three independent mechanisms: no statement in the retention job, no grant to the retention role, and an append-only trigger (`ADR-0006` §5.1.1).                                           |
-| **Verifiable after ciphertext deletion** | Verification recomputes the digest from the salt **plus terms the verifier already has** from the receipt, memo and chain. The ciphertext is not an input.                                 |
+`canonical_terms_json` is a JSON object with **exactly these eight keys, in exactly this order**:
 
-The commitment (not the terms) is what appears in the settlement memo and the receipt. It
-proves _which_ intent a settlement corresponds to, without publishing the terms on-chain.
-Note honestly: because the settled transaction is public, the commitment adds **binding and
-auditability**, not secrecy, after settlement.
+| #   | Key                 | JSON type | Encoding rule                                                                          |
+| --- | ------------------- | --------- | -------------------------------------------------------------------------------------- |
+| 1   | `domain`            | string    | literal `"shroudx.intent.commitment.v1"`                                               |
+| 2   | `intent_id`         | string    | lowercase hyphenated UUIDv4, exactly as stored in `intent_commitments.intent_id`       |
+| 3   | `market_id`         | string    | the `u64` market id in **decimal**, no padding, no leading `+`                         |
+| 4   | `outcome`           | string    | `"yes"` or `"no"`, lowercase                                                           |
+| 5   | `side`              | string    | `"buy"` or `"sell"`, lowercase                                                         |
+| 6   | `expires_at`        | string    | RFC 3339 UTC with `Z`, second precision, no fractional seconds: `YYYY-MM-DDTHH:MM:SSZ` |
+| 7   | `amount_commitment` | string    | 64 lowercase hex chars (§4.3.1)                                                        |
+| 8   | `mm_allowlist_hash` | string    | 64 lowercase hex chars (§4.3.1)                                                        |
 
-**Why the salt is mandatory.** Without it, the commitment is a **key-independent offline oracle**.
-It is published on-chain and retained permanently, and it is computed over `amount_raw` and
-`min_out_raw` — the two fields the AEAD envelope protects. Anyone holding the commitment and
-knowing `intent_id`, market, side and expiry could brute-force plausible `(amount_raw,
-min_out_raw)` pairs and confirm the exact values, defeating the encryption sitting next to it.
-Revision 1 shipped this defect; `ADR-0006` §7.2 records it and OQ-9 tracks the demonstration test.
+**Serialisation rules — every one of these is load-bearing:**
 
-**What the salt does not buy.** It is not a hiding commitment scheme. An attacker holding **both**
-the salt and the commitment can still enumerate — but the salt is inside the platform trust boundary
-and is never published, so this is not a regression (TD-15). **The permanent-retention obligation is
-itself a risk:** the salt can never be deleted, so a database compromise plus a candidate-guess set
-is a permanent exposure. That is accepted in exchange for historical receipt verifiability. No
-zero-knowledge claim is made.
+- **No whitespace.** No spaces after `:` or `,`, no newlines, no indentation.
+- **Key order is the table order above**, not lexicographic and not insertion order of any language's
+  map. `13_DATABASE_DESIGN.md` stores the terms as `jsonb`, which **does not preserve key order**;
+  the canonical form is therefore always rebuilt from the eight named fields, never re-serialised
+  from the stored object. The validator asserts this by recomputing from a deliberately re-ordered
+  object.
+- **All eight values are JSON strings.** Integers are rendered as decimal text inside quotes — no
+  JSON numbers anywhere in the preimage. This removes every float, `bigint`-precision and
+  integer-width ambiguity.
+- **No Unicode escaping.** Values are pure ASCII by construction (hex, decimal digits, `-`, `:`, `T`,
+  `Z`, lowercase words), so no `\u` escapes can appear and no NFC/NFD normalisation question arises.
+- **No trailing newline.** The preimage ends with the closing `}` byte `0x7d`.
+- **Absent values are unrepresentable, not encoded.** All eight keys are mandatory. There is no
+  `null`, no omitted key and no empty-string convention.
+
+#### 4.3.3 Salt
+
+- **32 bytes from a CSPRNG** (`crypto.randomBytes(32)` / `@noble/hashes` `randomBytes`), generated
+  once per intent at creation, in the same transaction as the intent row.
+- Stored as `bytea` in `intent_commitments.commitment_salt` with
+  `CHECK (octet_length(commitment_salt) = 32)`.
+- **Raw bytes, not hex text, inside the preimage.** The separator makes the length unambiguous, and
+  the fixed 32-byte length is checked by the schema.
+- **Never reused, never derived.** A salt is not a counter, not a hash of the intent id, and not
+  reused across intents. Two intents with identical terms must produce different commitments.
+- **Never published on-chain and never placed in a receipt.** See §4.3.5.
+
+#### 4.3.4 Why the amount fields are separately committed
+
+`in_amount_raw` and `min_out_raw` are the two values the AEAD envelope protects, and they are the two
+values the retention job must eventually destroy. Committing them **directly** into the published
+commitment would make the published digest a key-independent offline oracle over exactly the
+confidential fields — revision 1's defect (`ADR-0006` §7.2).
+
+The two-level construction fixes that while keeping the amounts bound:
+
+- the **outer** commitment is salted and covers only public terms plus two opaque digests;
+- the **inner** `amount_commitment` is salted by the same salt and covers the amounts.
+
+A verifier who holds the salt **and** the terms can recompute all three digests. A verifier who holds
+only the published commitment can recompute nothing. An attacker holding the commitment but not the
+salt can enumerate public terms, but the amounts are behind an independent 256-bit preimage.
+
+**This is why the salt is genuinely required, and the reason it is retained forever.** It is not
+decoration: without it the inner commitment is unverifiable, and with it the outer digest is not an
+oracle. Both properties depend on the same 32 bytes.
+
+#### 4.3.5 Golden test vector (normative)
+
+Inputs:
+
+```
+intent_id          = 00000000-0000-0000-0000-0000000000b9
+market_id          = 1
+outcome            = yes
+side               = buy
+expires_at         = 2027-01-01T00:00:00Z
+in_amount_raw      = 1000000
+min_out_raw        = 950000
+mm_allowlist       = [00000000-0000-0000-0000-0000000000a1]
+commitment_salt    = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+```
+
+Derived values — **these exact strings must appear in every implementation's test suite**:
+
+```
+amount_commitment  = 03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93
+mm_allowlist_hash  = c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984
+
+canonical_terms_json =
+{"domain":"shroudx.intent.commitment.v1","intent_id":"00000000-0000-0000-0000-0000000000b9","market_id":"1","outcome":"yes","side":"buy","expires_at":"2027-01-01T00:00:00Z","amount_commitment":"03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93","mm_allowlist_hash":"c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984"}
+
+commitment         = d9218c851affbd345e981c5a7c8eca885f38e336ca9b330c14827c139db3d8f5
+preimage length    = 409 bytes
+```
+
+**Evidence status of this vector:** `T3`. The validator recomputes it from the eight fields and
+asserts equality with `d9218c85…` (`scripts/validate-schema.mjs`, assertion "R4-02: golden vector
+reproduces"), and negative control N-29 shows the assertion fails when the retained preimage stops
+being bound to the retained digests. It is **not** `E2` — no on-chain transaction has carried it.
+
+#### 4.3.6 What must survive retention, and what does not
+
+| Preimage input                                         | Survives in                                                   | Destroyed by                                |
+| ------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------------------- |
+| `domain`, `market_id`, `outcome`, `side`, `expires_at` | `intent_commitments.public_terms` (jsonb)                     | nothing                                     |
+| `intent_id`                                            | `intent_commitments.intent_id`                                | nothing                                     |
+| `amount_commitment`                                    | `intent_commitments.amount_commitment`                        | nothing                                     |
+| `mm_allowlist_hash`                                    | `intent_commitments.mm_allowlist_hash`                        | nothing                                     |
+| `commitment_salt`                                      | `intent_commitments.commitment_salt`                          | nothing                                     |
+| `in_amount_raw`, `min_out_raw`                         | **not in clear anywhere** — only bound by `amount_commitment` | `intent_secrets` deleted at terminal + 90 d |
+
+**The disclosed limitation:** after 90 days, the raw amounts are unrecoverable from the platform. The
+outer commitment remains verifiable; the inner `amount_commitment` remains verifiable **by whoever
+holds the amounts** — the trader, from their own submission record, or anyone reading the settled
+on-chain transfer. This is deliberate: retaining the amounts in clear would defeat the retention
+policy, and encrypting them forever would make the deletion meaningless. It is stated here, in
+`TESTING_STATUS.md`, and in `28_REVISION_4_REPORT.md` rather than glossed.
+
+#### 4.3.7 Salt policy — who may read the salt, and who may not (R4-06)
+
+Revision 3 asserted that the salt was "never published and never left the platform" while
+`14_API_SPECIFICATION.md` §3.14 documented `GET /api/v1/intents/:id/commitment` returning it to the
+owning trader. Both statements were in the tree. That is a contradiction, and R4-06 named it.
+
+**Corrected statement — this exact wording is the one to use:**
+
+> The salt is never published on-chain and never appears in a receipt, a receipt endpoint response,
+> or any market-maker-facing response. It is returned **only** to the authenticated owning trader,
+> and to the application service role for receipt verification (every such read is audited).
+
+| Reader                                  | Gets the salt? | Mechanism                                                                               | Audited                      |
+| --------------------------------------- | -------------- | --------------------------------------------------------------------------------------- | ---------------------------- |
+| Owning trader                           | **yes**        | `GET /api/v1/intents/:id/commitment`, session must match `intents.owner_user_id`        | yes                          |
+| App service role (receipt verification) | **yes**        | direct read of `intent_commitments`, only on the verification path                      | yes — `commitment_salt.read` |
+| Operator / auditor                      | **yes**        | admin break-glass, dispute replay                                                       | yes                          |
+| Non-owning trader                       | **no**         | ownership check; the endpoint returns `404`, not `403`, so intent ids are not probeable | n/a                          |
+| Market maker                            | **no**         | no MM route reads `intent_commitments`; the RFQ payload never contains it               | n/a                          |
+| Public API / anonymous                  | **no**         | no public route exists                                                                  | n/a                          |
+| On-chain observer                       | **no**         | the memo carries the 64-hex commitment only                                             | n/a                          |
+| Receipt reader                          | **no**         | the salt is not a receipt column and not in any receipt response                        | n/a                          |
+| Retention role                          | **no**         | no grant of any kind on `intent_commitments` (§`13` §2.14.1)                            | n/a                          |
+
+**Why return it to the trader at all.** Without it the trader cannot verify their own receipt without
+trusting the platform — which would make "independently verifiable" false for the one party with a
+legitimate interest. Handing it to the owner is what makes the commitment a _receipt_ rather than a
+platform assertion. The exposure is bounded: the owner already knows their own terms, so the salt adds
+no information they lack; it only lets them _prove_ what they submitted.
+
+**Why this is still not a secrecy guarantee.** The trader's browser holds the salt, and a
+compromised trader device leaks it. That is a trader-side risk, disclosed, not a platform claim.
+
+#### 4.3.8 The properties the commitment does and does not provide
+
+| Property                                                 | Provided? | Note                                                                                                   |
+| -------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| Binding — a settlement can be tied to exactly one intent | **yes**   | SHA-256 collision resistance                                                                           |
+| Hiding of the amount from a chain observer               | **yes**   | amounts are behind `amount_commitment`, salted                                                         |
+| Hiding of the amount from an observer holding the salt   | **no**    | salt + candidate amounts enumerates; the salt is inside the trust boundary (TD-15)                     |
+| Hiding of `outcome`/`side`/`market_id`/`expires_at`      | **no**    | these are **plaintext by design** (`ADR-0006` §2.3); the commitment covers them, it does not hide them |
+| Post-settlement secrecy of anything                      | **no**    | the settled transaction is public; the commitment adds binding and auditability, not secrecy           |
+| Zero-knowledge                                           | **no**    | no ZK construction is used (`ADR-0005`)                                                                |
 
 ### 4.4 Quote signature payload
 

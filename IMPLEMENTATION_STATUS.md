@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md
 
-**Last updated:** 2026-12-05 (revision 3 — cross-document consistency review response)
+**Last updated:** 2026-12-06 (revision 4 — ten-finding review response)
 **Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, validated,
 awaiting review**. P3/P4 — **not started**.
 **Overall gate:** `pnpm run verify` → **exit 0**
@@ -9,16 +9,24 @@ This file reports what is actually built and verified. Anything not verified is 
 `NOT VERIFIED` rather than assumed. Every claim below has a command, a test name, or an
 evidence script behind it.
 
-**Revision 3 changes:** the schema validator grew from 48 to **79** behavioural assertions and from
-9 to **16** negative controls, the DDL from 17 to **22** `sql` blocks and 22 to **23** tables
-(`intent_commitments` added), and six cross-document findings (R3-01…R3-06) were corrected across
-twelve documents. **No application code was added.** There is still no routing, settlement, retention
-job, or API implementation — those remain blocked on review and on OQ-1. Counts below are from the
-revision-3 gate run, not from revision 2.
+**Revision 4 changes:** the schema validator grew from 79 to **119** behavioural assertions and from
+16 to **31** negative controls; the DDL from 22 to **23** `sql` blocks, 23 to **26** tables
+(`domain_events_archive`, `audit_events_archive`, `retention_watermarks` added), 23 to **30** foreign
+keys and 6 to **13** triggers. The banned-claim gate grew from 10 to **15** rules, from 17 to **32**
+self-test fixtures and from 147 to **155** reviewed baseline entries. Ten review findings
+(R4-01…R4-10) were reproduced against the actual revision-3 tree and addressed across eleven
+documents. **No application code was added.** There is still no routing, settlement, retention job
+runner, or API implementation — those remain blocked on review and on OQ-1.
 
-**What revision 3 did not change: no phase moved, no ADR was approved, no open question was closed,
-and no evidence tier was promoted.** The schema layer is better tested; the system is not more
-built.
+**What revision 4 did not change: no phase moved, no ADR was approved, no open question was closed,
+and no evidence tier was promoted.** The schema layer is better tested and the privacy claims are
+narrower; the system is not more built. **R4-08 remains `Open`** — its prerequisite list is
+source-inspected, not executed (OQ-10, OQ-11).
+
+**Revision 3 changes (retained for provenance):** the schema validator grew from 48 to **79**
+behavioural assertions and from 9 to **16** negative controls, the DDL from 17 to **22** `sql` blocks
+and 22 to **23** tables (`intent_commitments` added), and six cross-document findings (R3-01…R3-06)
+were corrected across twelve documents.
 
 **Revision 2 changes (retained for provenance):** the schema validator grew from 4 to 48 behavioural
 assertions, a negative control for it was added (`verify:schema:negtest`, 9/9), the config suite went
@@ -113,9 +121,9 @@ product can be configured to pin an AMM leg.
 | Gate                              | Command                          | Status                               |
 | --------------------------------- | -------------------------------- | ------------------------------------ |
 | Dependency constraints            | `pnpm run verify:deps`           | ✅ exit 0                            |
-| **Schema validation (P2)**        | `pnpm run verify:schema`         | ✅ **79/79**                         |
-| **Schema negative control**       | `pnpm run verify:schema:negtest` | ✅ **16/16**                         |
-| **Banned-claim gate**             | `pnpm run verify:claims`         | ✅ **147 baselined, 0 new, 0 stale** |
+| **Schema validation (P2)**        | `pnpm run verify:schema`         | ✅ **119/119**                       |
+| **Schema negative control**       | `pnpm run verify:schema:negtest` | ✅ **31/31**                         |
+| **Banned-claim gate**             | `pnpm run verify:claims`         | ✅ **155 baselined, 0 new, 0 stale** |
 | **Banned-claim negative control** | `pnpm run verify:claims:negtest` | ✅ **7/7**                           |
 | Dependency audit                  | `pnpm run verify:audit`          | ✅ exit 0                            |
 | Format                            | `pnpm run format:check`          | ✅ exit 0                            |
@@ -133,18 +141,18 @@ still asserting the same defects — one of them a Phase-0 evidence table markin
 helper `✅ verified`, another a dependency policy granting a vendoring exception for a file that does
 not exist. Per-document fixes do not converge, so the unit of enforcement is the **phrase**.
 
-| Property               | Value                                                                                                                                                                                                                         |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rules                  | **10** (`B-01`…`B-10`): salt location, receipt mutation, share floor, deleted knob, nonexistent helpers, unconditional AMM availability, AMM-in-every-trade, anonymity claims, plaintext denial, unverifiable-baseline claims |
-| Files scanned          | **42** markdown files                                                                                                                                                                                                         |
-| Hits                   | **147**, all baselined with a line-specific reason                                                                                                                                                                            |
-| New violations         | **0**                                                                                                                                                                                                                         |
-| Stale baseline entries | **0**                                                                                                                                                                                                                         |
-| Self-test              | **17/17** fixtures                                                                                                                                                                                                            |
-| Negative controls      | **7/7**, including a control-of-controls                                                                                                                                                                                      |
+| Property               | Value                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rules                  | **15** (`B-01`…`B-15`): salt location, receipt mutation, share floor, deleted knob, nonexistent helpers, unconditional AMM availability, AMM-in-every-trade, anonymity claims, plaintext denial, unverifiable-baseline claims, plus revision 4's B-11 (salt-never-leaves), B-12 (anonymisation), B-13 (receipt-fields-all-on-chain), B-14 (two-ATAs), B-15 (baseline-independently-verifiable) |
+| Files scanned          | **43** markdown files                                                                                                                                                                                                                                                                                                                                                                          |
+| Hits                   | **155**, all baselined with a line-specific reason                                                                                                                                                                                                                                                                                                                                             |
+| New violations         | **0**                                                                                                                                                                                                                                                                                                                                                                                          |
+| Stale baseline entries | **0**                                                                                                                                                                                                                                                                                                                                                                                          |
+| Self-test              | **32/32** fixtures                                                                                                                                                                                                                                                                                                                                                                             |
+| Negative controls      | **7/7**, including a control-of-controls                                                                                                                                                                                                                                                                                                                                                       |
 
 ```
-banned-claim gate: 42 files, 147 hits, 147 baselined, 0 new, 0 stale.
+banned-claim gate: 43 files, 155 hits, 155 baselined, 0 new, 0 stale.
 PASS: no new withdrawn-claim occurrence, and no stale baseline entry.
 ```
 
@@ -159,6 +167,17 @@ or merely _mentioned_ the claim, via an allow-token list. The self-test caught i
 `"the knob defaults to false"` — because `false` was an allow token. That is the dangerous direction:
 a claim that a deleted config key still exists would have shipped. Every added exception was a hole,
 so the approach was abandoned rather than tuned.
+
+**Revision 4 added a narrow `unless` guard, and it is tested in both directions.** Rules B-11…B-15
+match phrasings that also appear in the _withdrawal tables that retract them_ — a findings table row
+quoting "salt never leaves the platform" in order to record that it is withdrawn. Flagging retractions
+trains reviewers to run `--update` blind, which destroys the ratchet. Each new rule therefore carries
+a second pattern that cancels the hit on the same line when the line contains retraction vocabulary
+(`withdrawn`, `is false`, `must not`, `not`, `?`, …). The guard is dangerous in the opposite
+direction, so the self-test has **two** fixture sets: `mustStillHit` (the same claim with no
+retraction vocabulary, which must be caught) and `mustNotHit` (real withdrawal sentences, which must
+not be). 32/32 pass. Without `mustStillHit`, the guard could be widened until the gate was decorative
+and every fixture would still pass.
 
 **Whitespace is collapsed before hashing.** Prettier realigns markdown tables on every
 `pnpm run format`; keying on raw text made the gate fail on formatting-only churn (the first run after
@@ -175,33 +194,53 @@ claim cannot drift from the mechanism.
 
 `scripts/validate-schema.mjs` extracts every ```sql block from `docs/13_DATABASE_DESIGN.md` and
 executes them **in document order** against PGlite (a real Postgres engine), then asserts the
-documented invariants **behaviourally** — 79 assertions, each tied to a review finding.
+documented invariants **behaviourally** — 119 assertions, each tied to a review finding.
 
 ```
 document: docs/13_DATABASE_DESIGN.md
-found 22 sql block(s)
-  block 1..22: OK
+found 23 sql block(s)
+  block 1..23: OK
 
-tables created (23):
-  audit_events, auth_nonces, domain_events, executions, intent_commitments, intent_secrets,
-  intents, market_makers, market_state_snapshots, markets, mm_api_keys, notifications,
-  protocol_config, quotes, receipt_verifications, receipts, rfq_participants, rfq_sessions,
-  routing_decision_legs, routing_decisions, state_transitions, users, wallet_links
+tables created (26):
+  audit_events, audit_events_archive, auth_nonces, domain_events, domain_events_archive, executions,
+  intent_commitments, intent_secrets, intents, market_makers, market_state_snapshots, markets,
+  mm_api_keys, notifications, protocol_config, quotes, receipt_verifications, receipts,
+  retention_watermarks, rfq_participants, rfq_sessions, routing_decision_legs, routing_decisions,
+  state_transitions, users, wallet_links
 
-foreign keys (23)   check constraints (99)
-partial unique indexes (7)
-transition triggers (6):
+foreign keys (30)   check constraints (112)
+partial unique indexes (6)
+transition triggers (13):
   intents: intents_state_guard
   intent_commitments: intent_commitments_append_only
+  quotes: quotes_terms_immutable
   quotes: quotes_state_guard
+  executions: executions_block_after_success
+  executions: executions_quote_selected
+  executions: executions_identity_immutable
   executions: executions_state_guard
+  routing_decision_legs: routing_leg_quote_selected
   receipts: receipts_append_only
   receipt_verifications: receipt_verifications_append_only
+  domain_events_archive: domain_events_archive_append_only
+  audit_events_archive: audit_events_archive_append_only
 
 --- invariant behaviour ---
-79 passed, 0 failed
+119 passed, 0 failed
 PASS: P2 schema applies and its invariants behave as documented.
 ```
+
+**What revision 4 added to the validator.** Forty-one new assertions in six blocks, each keyed to a
+finding and each with a matching negative control (§2.4.2):
+
+| Block     | Assertions | What it proves                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R4-01** | 2          | R8 retains an RFQ referenced by a decision, a leg and a `CONFIRMED` execution, prunes an unreferenced aged one, and the retained leg still resolves to its quote and terms                                                                                                                                                                                                                         |
+| **R4-02** | 10         | The golden vector reproduces; an independently-ordered terms object produces the identical digest; all 8 preimage components are binding; the commitment recomputes from retained `public_terms` **after** the retention job purged the intent mirrors; four `public_terms`-vs-column disagreements are rejected; one fully consistent row is accepted (control); no receipt row contains the salt |
+| **R4-03** | 4          | A retry after a definitive `FAILED` is permitted; no new `BUILDING` after `CONFIRMED`; a `FAILED` row cannot be appended after `CONFIRMED` (trigger, not index); exactly one `FAILED` + one `CONFIRMED` exist                                                                                                                                                                                      |
+| **R4-04** | 6          | Aged events archived then deleted while the fresh one is untouched; watermarks advanced; the R9 `DELETE` refuses an unarchived aged event; a second run is idempotent; both archives are append-only by trigger                                                                                                                                                                                    |
+| **R4-05** | 8          | Cross-intent execution rejected; cross-RFQ decision rejected **with a positive control**; cross-RFQ leg rejected; `SUPERSEDED` quote binding rejected; MM quote that is not a leg of its own decision rejected; execution quote cannot be rebound; execution intent cannot be rebound                                                                                                              |
+| **R4-09** | 11         | `PARTIAL_LINEAR` exact rational output accepted and off-by-one rejected; two rounding vectors (exact and ceiling); `ALL_OR_NOTHING` with a range rejected; `ALL_OR_NOTHING` below `max_in_raw` rejected; four immutability refusals on `SELECTED`/`VALID` quotes; a state-only update still permitted (control)                                                                                    |
 
 **Exit code is trustworthy — and this was a real defect, found and fixed during revision 3.** The
 script sets `process.exitCode` after `await db.close()` instead of calling `process.exit()`: PGlite's
@@ -217,7 +256,7 @@ detected invariant. `runAssertions()` is now wrapped: an escaped exception is re
 assertion channel (`x validator aborted before completing its assertions: ...`) and sets
 `exitCode = 1`. N-09 now exits `1` and names the assertion it broke.
 
-This validator found **seven real defects** across three revisions — each one would have shipped:
+This validator found **eleven real defects** across four revisions — each one would have shipped:
 
 1. **DDL was not in dependency order** (revision 1). `rfq_participants` referenced
    `market_makers` before it existed.
@@ -241,12 +280,31 @@ This validator found **seven real defects** across three revisions — each one 
    rewritten as an allow-list.
 7. **A negative control scored a crash as a pass** (revision 3, above). The harness's own
    wrong-reason detection could not see it, because the exit code was non-zero for the wrong reason.
+8. **N-23 weakened a foreign key instead of dropping it** (revision 4). The mutation left a
+   syntactically invalid fragment, so the control "passed" on a parse error rather than on the
+   invariant. The harness now rejects a block-level parse failure as a pass reason and prints which
+   assertion broke.
+9. **N-28/N-29 initially passed for the wrong reason** (revision 4). The `public_terms` binding
+   assertions were not sensitive to the mutation because the fixture never reached the `CHECK`. Fixed
+   by adding a VALID-state quote fixture and four `public_terms` binding assertions.
+10. **A cross-RFQ decision assertion was rejected for the wrong reason** (revision 4). It failed on a
+    `NOT NULL` violation before reaching the composite FK. Fixed with a dedicated intent `I9` and its
+    own RFQ `R9`, plus a positive control proving the same decision is accepted with its own RFQ.
+11. **`13_DATABASE_DESIGN.md` §2.8 claimed a `BEFORE UPDATE` immutability trigger that did not
+    exist** (revision 4). A prose-only guarantee. `quotes_terms_immutable` was written to make the
+    claim true, and N-28 proves it is load-bearing.
 
 **What the validator does not prove.** That the design is right; that the indexes perform at scale;
 that the transition table is complete (`db/state-machine.test.ts` is specified and unwritten); real
 concurrency (PGlite is single-connection — TD-1, P2-Q3); or that the **application** issues these
 statements. It executes the retention job _as written in the document_, against a synthetic fixture.
 It cannot prove a scheduler runs it, or that it reaches backups and replicas.
+
+**It also does not prove the DDL is production-correct.** There is **no migration file** (TD-20).
+The validator executes SQL blocks extracted from a Markdown document against PGlite; a Drizzle
+migration run against server PostgreSQL is a different artifact and has never been executed.
+Production-migration verification is **outstanding**, and this file says so rather than implying
+otherwise.
 
 #### 2.4.2 Schema negative control (`scripts/validate-schema.negtest.mjs`)
 
@@ -255,23 +313,69 @@ of the schema document in `.scratch/schema-negtest/mutant.md` — the tracked do
 written, so a crash cannot corrupt it — removing exactly one review-mandated guarantee per case:
 
 ```
-PASS  drop executions_one_unresolved_per_intent      exit=1 (want non-zero)
-PASS  drop the intent transition trigger             exit=1 (want non-zero)
-PASS  drop the receipt at-least-one-leg CHECKs       exit=1 (want non-zero)
-PASS  drop UNIQUE(rfq_id, mm_id, version)            exit=1 (want non-zero)
-PASS  drop routing_decisions_one_live                exit=1 (want non-zero)
-PASS  make intent mirrors NOT NULL (retention breaks) exit=1 (want non-zero)
-PASS  allow UNKNOWN -> BUILDING retry                exit=1 (want non-zero)
-PASS  drop UNIQUE(idempotency_key)                   exit=1 (want non-zero)
+PASS  drop executions_one_blocking_per_intent              exit=1 (want non-zero)
+        broke: partial unique index MISSING: executions_one_blocking_per_intent
+PASS  drop the intent transition trigger                   exit=1 (want non-zero)
+        broke: illegal intent transition SUBMITTED -> SETTLED: SUCCEEDED but should have been rejected
+PASS  drop the receipt at-least-one-leg CHECKs             exit=1 (want non-zero)
+        broke: receipt with neither AMM nor MM leg: SUCCEEDED but should have been rejected
+PASS  drop UNIQUE(rfq_id, mm_id, version)                  exit=1 (want non-zero)
+        broke: duplicate (rfq, mm, version): SUCCEEDED but should have been rejected
+PASS  drop routing_decisions_one_live                      exit=1 (want non-zero)
+        broke: second live routing decision for same intent: SUCCEEDED but should have been rejected
+PASS  make intent mirrors NOT NULL (retention breaks)      exit=1 (want non-zero)
+        broke: intent mirrors can be purged once explicitly flagged: REJECTED -> null value in column "outcome"
+PASS  allow UNKNOWN -> BUILDING retry                      exit=1 (want non-zero)
+        broke: UNKNOWN -> BUILDING retry transition: SUCCEEDED but should have been rejected
+PASS  drop UNIQUE(idempotency_key)                         exit=1 (want non-zero)
+        broke: duplicate idempotency_key: SUCCEEDED but should have been rejected
 PASS  N-09 revert to nullable tx + NOT NULL-or-purged CHECK exit=1 (want non-zero)
+        broke: R3-03: initial BUILDING execution with tx_state='NOT_BUILT' (no tx yet): REJECTED -> column "tx_state"
 PASS  N-10 drop the tx_state <-> unsigned_tx_b64 pairing CHECKs exit=1 (want non-zero)
+        broke: R3-03: unsigned_tx_b64 nulled without tx_state='PURGED': SUCCEEDED but should have been rejected
 PASS  N-11 add DELETE FROM intent_commitments to the retention job exit=1 (want non-zero)
-PASS  N-12 drop the receipts append-only trigger     exit=1 (want non-zero)
-PASS  N-13 drop the owner_wallet purge pairing CHECKs exit=1 (want non-zero)
-PASS  N-14 drop the baseline_state payload/reason pairing exit=1 (want non-zero)
-PASS  unmutated schema still passes                  exit=0 (want 0)
+        broke: R3-02: retention job failed -> intent_commitments is append-only: DELETE is not permitted
+PASS  N-12 drop the receipts append-only trigger           exit=1 (want non-zero)
+        broke: receipts DELETE rejected (append-only trigger): SUCCEEDED but should have been rejected
+PASS  N-13 drop the owner_wallet purge pairing CHECKs      exit=1 (want non-zero)
+        broke: R3-04: owner_wallet nulled without wallet_purged_at: SUCCEEDED but should have been rejected
+PASS  N-14 drop the baseline_state payload/reason pairing  exit=1 (want non-zero)
+        broke: R3-05: baseline payload present but baseline_state='PENDING': SUCCEEDED but should have been rejected
+PASS  N-15 rename a partial unique index                   exit=1 (want non-zero)
+        broke: partial unique index MISSING: quotes_one_pending_per_mm_rfq
+PASS  N-16 drop executions_one_blocking_per_intent         exit=1 (want non-zero)
+        broke: partial unique index MISSING: executions_one_blocking_per_intent
+PASS  N-17 drop executions_block_after_success trigger     exit=1 (want non-zero)
+        broke: R4-03: a FAILED row cannot be appended after a CONFIRMED settlement (trigger, not index): SUCCEEDED
+PASS  N-18 restore unconditional R8 delete                 exit=1 (want non-zero)
+        broke: R3-02: retention job failed -> update or delete on table "rfq_sessions" violates foreign key constraint
+PASS  N-19 drop the domain_events archive INSERT           exit=1 (want non-zero)
+        broke: R4-04: archive/delete outcome wrong: {"aged_archived":0,"aged_remaining":2,...}
+PASS  N-20 drop the R9 archive-existence delete guard      exit=1 (want non-zero)
+        broke: R4-04: an unarchived event was deleted — the guard is not enforced
+PASS  N-21 drop the executions same-intent composite FK    exit=1 (want non-zero)
+        broke: R4-05: execution whose decision belongs to a different intent: SUCCEEDED but should have been rejected
+PASS  N-22 drop the routing_decisions -> rfq_sessions composite FK exit=1 (want non-zero)
+        broke: R4-05: routing decision naming an RFQ that belongs to a different intent: SUCCEEDED
+PASS  N-23 weaken the leg -> quote composite FK            exit=1 (want non-zero)
+        broke: R4-05: leg whose quote belongs to a different RFQ: SUCCEEDED but should have been rejected
+PASS  N-24 drop the routing_leg_quote_selected trigger     exit=1 (want non-zero)
+        broke: R4-05: leg binding a SUPERSEDED quote (trigger requires SELECTED): SUCCEEDED
+PASS  N-25 drop executions_identity_immutable trigger      exit=1 (want non-zero)
+        broke: R4-05: an execution's quote cannot be rebound after the fact: SUCCEEDED
+PASS  N-26 drop the ALL_OR_NOTHING exact-size CHECK        exit=1 (want non-zero)
+        broke: R4-09: ALL_OR_NOTHING with min_fill_in_raw < max_in_raw (would authorise a partial fill): SUCCEEDED
+PASS  N-27 drop the PARTIAL_LINEAR rational-output CHECK   exit=1 (want non-zero)
+        broke: R4-09: PARTIAL_LINEAR out = floor(in*num/den) + 1 rejected: SUCCEEDED but should have been rejected
+PASS  N-28 drop quotes_terms_immutable trigger             exit=1 (want non-zero)
+        broke: R4-09: a VALID quote's expiry cannot be extended: SUCCEEDED but should have been rejected
+PASS  N-29 drop the intent_commitments public_terms binding CHECKs exit=1 (want non-zero)
+        broke: R4-02: public_terms.amount_commitment disagreeing with the column is rejected: SUCCEEDED
+PASS  N-30 drop the archive append-only triggers           exit=1 (want non-zero)
+        broke: R4-04: UPDATE on domain_events_archive rejected (append-only trigger): SUCCEEDED
+PASS  unmutated schema still passes                        exit=0 (want 0)
 
-PASS: 16/16 schema negative controls behaved correctly.
+PASS: 31/31 schema negative controls behaved correctly.
 ```
 
 Each case also prints **which assertion broke**, and the harness rejects a parse failure as a pass
@@ -283,6 +387,21 @@ place.
 Control 3 originally failed for an instructive reason: the "at least one leg" invariant is enforced
 by **two** `CHECK`s (a leg must consume input and produce output), so removing one was masked by
 the other. The control now removes both — the guarantee, not one of its two enforcements.
+
+**N-16…N-30 are the revision-4 controls**, one per corrected invariant: the blocking-execution index
+and its trigger (R4-03), R8's `NOT EXISTS` guard (R4-01), archive-then-delete and the archive guard
+(R4-04), the four composite FKs and two binding triggers (R4-05), the two fill-contract `CHECK`s and
+the immutability trigger (R4-09), and the `public_terms` binding `CHECK`s (R4-02). Three of them
+initially passed for the wrong reason and were fixed rather than accepted:
+
+- **N-23** weakened a foreign key instead of dropping it, leaving a syntactically invalid fragment —
+  the control "passed" on a parse error. The harness now rejects a block-level parse failure as a
+  pass reason.
+- **N-28/N-29** were not sensitive to their mutations because the fixture never reached the `CHECK`.
+  Fixed by adding a VALID-state quote fixture and four `public_terms` binding assertions.
+- A cross-RFQ decision assertion was rejected for the **wrong reason** — a `NOT NULL` violation
+  before the composite FK was reached. Fixed with a dedicated intent `I9` and its own RFQ `R9`, plus
+  a positive control proving the same decision is accepted with its own RFQ.
 
 The final case matters as much as the mutations: if the unmutated document also failed, every
 control above would be vacuous.
@@ -429,18 +548,20 @@ proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
 
 ## 4. Known gaps and blockers
 
-| #   | Gap                                                 | Impact                                                                                                | Blocked on                                                                       |
-| --- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| B1  | **ADR-0004 not approved**                           | No settlement code may be written                                                                     | Reviewer sign-off on instruction sequence, token flow, test plan                 |
-| B2  | **ADR-0008 not approved**                           | No router code may be written                                                                         | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages  |
-| B3  | **P2 DB not approved**                              | No schema, no migrations                                                                              | Reviewer sign-off on the DDL (validated: `verify:schema` 79/79, `negtest` 16/16) |
-| B4  | ~~No git repository~~ **RESOLVED**                  | Repo initialised, `main` committed; **revision-2 clean-room clone passes `pnpm run verify`** (exit 0) | Remote + first GitHub Actions run                                                |
-| B5  | **Devnet faucet closed** (HTTP 410)                 | Cannot fund the two devnet signing wallets programmatically                                           | Manual faucet claim (TD-11)                                                      |
-| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`) | Intermittent evidence-script failures                                                                 | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                   |
-| B7  | **No exact AMM quote primitive** (OQ-1)             | The AMM leg, the baseline (C1) and the split optimizer cannot be priced                               | OQ-1 decision: integer port, simulation quote, or conservative bound             |
-| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)          | "We beat the AMM" is internally consistent only, not independently checkable                          | OQ-1 first, then populate evidence + commit its hash in the memo                 |
-| B9  | **No application tests for R3 invariants**          | The schema refuses invalid states; nothing proves the application never attempts them                 | Tests 15–22 (`08_PRIVACY_MODEL.md` §9) are specified and unwritten               |
-| B10 | **The retention job is not implemented**            | The SQL is proven against the DDL; no scheduler, no TypeScript job, no effect on backups/replicas     | P2 approval, then a job with its own tests (`22_P2_REVIEW_PACKAGE.md` §3.6.4)    |
+| #   | Gap                                                                         | Impact                                                                                                                                      | Blocked on                                                                                                 |
+| --- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| B1  | **ADR-0004 not approved**                                                   | No settlement code may be written                                                                                                           | Reviewer sign-off on instruction sequence, token flow, test plan                                           |
+| B2  | **ADR-0008 not approved**                                                   | No router code may be written                                                                                                               | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages                            |
+| B3  | **P2 DB not approved**                                                      | No schema, no migrations                                                                                                                    | Reviewer sign-off on the DDL (validated: `verify:schema` 119/119, `negtest` 31/31)                         |
+| B4  | ~~No git repository~~ **RESOLVED**                                          | Repo initialised, `main` committed; **revision-2 clean-room clone passes `pnpm run verify`** (exit 0)                                       | Remote + first GitHub Actions run                                                                          |
+| B5  | **Devnet faucet closed** (HTTP 410)                                         | Cannot fund the two devnet signing wallets programmatically                                                                                 | Manual faucet claim (TD-11)                                                                                |
+| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`)                         | Intermittent evidence-script failures                                                                                                       | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                                             |
+| B7  | **No exact AMM quote primitive** (OQ-1)                                     | The AMM leg, the baseline (C1) and the split optimizer cannot be priced                                                                     | OQ-1 decision: integer port, simulation quote, or conservative bound                                       |
+| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)                                  | "We beat the AMM" is internally consistent only, not independently checkable                                                                | OQ-1 first, then populate evidence + commit its hash in the memo                                           |
+| B9  | **No application tests for R3/R4 invariants**                               | The schema refuses invalid states; nothing proves the application never attempts them                                                       | Tests 15–22 (`08_PRIVACY_MODEL.md` §9) and API contract tests 9–11 (`14` §8) are specified and unwritten   |
+| B10 | **The retention job is not implemented**                                    | The SQL is proven against the DDL; no scheduler, no TypeScript job, no effect on backups/replicas                                           | P2 approval, then a job with its own tests (`22_P2_REVIEW_PACKAGE.md` §3.6.4)                              |
+| B11 | **E1–E12 prerequisite list is source-inspected only** (R4-08, OQ-10, OQ-11) | A missed prerequisite is invisible until a settlement fails for an unpredicted reason; the rent figure is derived, not chain-observed       | A devnet matrix over 4 directions × 3 compositions, each prerequisite violated individually (TD-11, TD-19) |
+| B12 | **No production migration file exists** (TD-20)                             | The DDL has only ever run against PGlite; a Drizzle migration against server PostgreSQL is a different artifact and has never been executed | Generate `drizzle/0000_init.sql` and run it against real PostgreSQL in CI                                  |
 
 **B2 was corrected in revision 2.** The previous wording said the reviewer must sign off on
 "`REQUIRE_AMM_LEG` retention". That knob is now **deleted** (ADR-0008 §7.1), not retained — it was
@@ -473,20 +594,33 @@ not promise an AMM fallback for a market that is not executable.
   (`ADR-0006` §2.4, `09_TRUST_ASSUMPTIONS.md` §5).
 - **No claim that `owner_wallet` purge is anonymisation.** It removes the intent→wallet join only;
   `wallet_links.address`, `owner_user_id` and `auth_nonces.wallet` survive (`ADR-0006` §3.2.1).
+  Revision 4 (D-039) distinguishes five operations — wallet-field purge, pseudonymisation,
+  anonymisation, complete erasure — and asserts only the first two, partially; **it does not claim
+  anonymisation, and neither does any other document**. Backups (≤ 35 d), WAL/PITR, replicas, restored
+  backups and uncontrolled analytics snapshots (TD-18) can re-disclose the purged field.
 - No claim that the AMM is in every settlement transaction. With no share floor, an MM can take
   100% of an intent if it beats the AMM (`ADR-0008` §2). The AMM is the mandatory **pricing
   baseline** (C1), not a mandatory execution leg.
-- **No claim that the AMM is available.** AMM eligibility has eight prerequisites
-  (`13_DATABASE_DESIGN.md` §2.7.2) and **E7 — an exact quote primitive — is not satisfied today**, so
-  AMM-only is unselectable for every market. Availability is conditional, never asserted
-  (`ADR-0008` §2.1, `ADR-0004` §4).
+- **No claim that the AMM is available.** AMM eligibility has **twelve** prerequisites
+  (`13_DATABASE_DESIGN.md` §2.7.2, E1–E12) and **E7 — an exact quote primitive — is not satisfied
+  today**, so AMM-only is unselectable for every market. Availability is conditional, never asserted
+  (`ADR-0008` §2.1, `ADR-0004` §4). **No claim that the E1–E12 list is complete** — it is
+  source-inspected (`T1`), not executed (R4-08 `Open`, OQ-10, OQ-11).
 - **No claim that the AMM baseline is independently verifiable on-chain.** A third party cannot
-  recompute it from a receipt; `amm_baseline_evidence` is NULL in v1 (OQ-7).
+  recompute it from a receipt; `amm_baseline_evidence` is NULL in v1 (OQ-7). Revision 4 (D-038)
+  classifies `amm_baseline_out_raw`, `price_improvement_raw` and `improvement_bps` as
+  `SHROUDX-COMPUTED` — they describe a counterfactual that appears in no transaction.
 - No claim that the router is "provably optimal". The claim was withdrawn (`ADR-0008` §5.2); it is
   optimal over an enumerated candidate set, conditional on a **tested** concavity hypothesis.
 - No claim that settlement is audited. The PREDICT program has no published audit (F-02).
 - **No claim of any confirmed on-chain transaction.** No devnet transaction has been submitted or
-  confirmed; no transaction signature appears in any document. There is **no E4 evidence**.
+  confirmed; no transaction signature appears in any document. There is **no E4 evidence**, and no
+  `E1`–`E4` claim exists anywhere in revision 4.
+- **No claim that the DDL is production-verified.** It has only ever been executed against **PGlite**.
+  No migration file exists (TD-20); production PostgreSQL verification is **outstanding**.
+- **No claim that a `T3` schema assertion proves the application behaves correctly.** It proves the
+  _database_ refuses an invalid state. Nothing proves the TypeScript retention job issues the right
+  statement, that the router checks `baseline_state`, or that an MM-facing endpoint omits the salt.
 - No claim that GitHub Actions has run. It has not — there is no remote yet (B4). The same commands
   _have_ been proven to pass on a **fresh clone of revision 2** (§2.7), which is the strongest
   available substitute for a CI run; it is not the same thing as a CI run.

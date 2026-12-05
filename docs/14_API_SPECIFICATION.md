@@ -1,6 +1,6 @@
 # API_SPECIFICATION.md — Phase 2
 
-Status: **COMPLETE (design) — revised 3, unapproved**
+Status: **COMPLETE (design) — revised 4, unapproved**
 Style: REST over HTTPS, JSON, Next.js route handlers. Versioned under `/api/v1`.
 All mutating endpoints require authentication + authorization + idempotency key.
 
@@ -17,6 +17,14 @@ All mutating endpoints require authentication + authorization + idempotency key.
 4. **`GET /api/v1/intents/:id/commitment` did not exist**, though `ADR-0006` §5.1.1,
    `13_DATABASE_DESIGN.md` §2.5.4, `22_P2_REVIEW_PACKAGE.md` §3.6.2 and `26_DECISION_LOG.md` D-030
    all cite it as the owning trader's only way to read the salt. Added as §3.14 (R3-02).
+
+**Revision 4 changes (R4-06, R4-07, R4-09).**
+
+| #         | Change                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R4-06** | §3.14's `algorithm` field said `"SHA-256(canonical_json \|\| salt)"` — a fifth paraphrase of a formula that five documents each paraphrased differently, and one that omits the two-level construction. It is now a **pointer** to `08_PRIVACY_MODEL.md` §4.3.1, and the response carries `publicTerms` + both inner digests so the trader can actually recompute. The "salt never leaves the platform" wording is withdrawn. |
+| **R4-07** | §3.12 gains a per-field `provenance` map and a four-class vocabulary (`CHAIN-OBSERVABLE` / `DERIVED-FROM-CHAIN` / `SHROUDX-COMPUTED` / `NOT-INDEPENDENTLY-REPRODUCIBLE`). `ammBaselineOutRaw`, `priceImprovementRaw` and `improvementBps` are `SHROUDX-COMPUTED` — they describe a counterfactual present in no transaction. `baselineIndependentlyVerifiable` stays `false`.                                                 |
+| **R4-09** | §3.6 (MM quote submission) must reject a quote whose declared fill contract is internally inconsistent (`ALL_OR_NOTHING` with a range, `PARTIAL_LINEAR` whose `out_amount_raw` disagrees with its own rate). The database enforces it (`13` §2.8); the API must return a typed `QUOTE_TERMS_INVALID` rather than surfacing a raw `23514`.                                                                                     |
 
 Nothing here is implemented. No endpoint has been built or tested.
 
@@ -50,11 +58,23 @@ BELOW_TRADER_MIN_OUT     SETTLEMENT_PENDING      SETTLEMENT_CONFIRMATION_TIMEOUT
 PM_AMM_ERROR             UPSTREAM_RPC_UNAVAILABLE INTERNAL
 
 -- Routing rejection codes (canonical, ADR-0008 §8). Each maps to one AMM
--- eligibility prerequisite E1-E8 in 13_DATABASE_DESIGN.md §2.7.2.
+-- eligibility prerequisite E1-E12 in 13_DATABASE_DESIGN.md §2.7.2.
 AMM_BASELINE_REQUIRED    BASELINE_STALE          MARKET_NOT_EXECUTABLE
 AMM_INSUFFICIENT_LIQUIDITY  MARKET_DAO_ATA_MISSING  MARKET_CREATOR_ATA_MISSING
 INSUFFICIENT_TRADER_BALANCE  MARKET_STATE_UNAVAILABLE  PROGRAM_HASH_MISMATCH
+MM_INVENTORY_UNVERIFIED  ATOMICITY_UNSUPPORTED
+
+-- Quote fill-contract codes (R4-09). A quote whose signed terms are internally
+-- inconsistent is refused at submission, not stored and discovered later.
+QUOTE_TERMS_INVALID      QUOTE_FILL_NOT_AUTHORIZED  QUOTE_SIZE_EXCEEDED
+INCOMPATIBLE_DIRECTION   INSUFFICIENT_IMPROVEMENT   TOO_MANY_LEGS
 ```
+
+**Revision 4 correction (R4-09).** `QUOTE_TERMS_INVALID` and the per-quote fill codes were missing
+from the exhaustive list even though `ADR-0008` §4.4 and §8 depend on them. A client that receives a
+raw Postgres `23514` (check violation) instead of a typed code cannot distinguish "your quote is
+malformed" from "our database rejected something we did not model" — and the first is the MM's
+problem while the second is ShroudX's.
 
 **Revision 3 correction.** `AMM_SHARE_BELOW_FLOOR` was removed: it encoded the 25%
 `AMM_MIN_SHARE_BPS` floor, which was rejected and deleted (`ADR-0008` §7). A stable API error code
@@ -314,24 +334,94 @@ distinguishable from "built and later purged" (`PURGED`) — `13_DATABASE_DESIGN
    AMM execution amount for a trade in which the AMM did not execute (C4). `ammBaselineOutRaw` is
    always present and non-null.
 
+**R4-07 correction — the receipt body must carry provenance per field.** Revision 3's receipt
+response presented every amount as if a verifier could check it. Three of them cannot be checked at
+all. The response therefore gains a `provenance` object and the receipt document gains a matching
+table (`ADR-0006` §3.7.2 is the authoritative field-by-field table):
+
+```jsonc
+{
+  "receiptId": "…",
+  "amounts": {
+    "ammInRaw": "…", // CHAIN-OBSERVABLE
+    "ammOutRaw": "…", // CHAIN-OBSERVABLE (null for MM-only)
+    "mmInRaw": "…", // CHAIN-OBSERVABLE
+    "mmOutRaw": "…", // CHAIN-OBSERVABLE
+    "feeRaw": "…", // DERIVED-FROM-CHAIN
+    "ammBaselineOutRaw": "…", // SHROUDX-COMPUTED — a counterfactual
+    "priceImprovementRaw": "…", // SHROUDX-COMPUTED — depends on the line above
+    "improvementBps": "…", // SHROUDX-COMPUTED — depends on the line above
+  },
+  "provenance": {
+    // R4-07: four classes, defined once in ADR-0006 §3.7.1.
+    "ammInRaw": "CHAIN-OBSERVABLE",
+    "ammOutRaw": "CHAIN-OBSERVABLE",
+    "mmInRaw": "CHAIN-OBSERVABLE",
+    "mmOutRaw": "CHAIN-OBSERVABLE",
+    "feeRaw": "DERIVED-FROM-CHAIN",
+    "ammBaselineOutRaw": "SHROUDX-COMPUTED",
+    "priceImprovementRaw": "SHROUDX-COMPUTED",
+    "improvementBps": "SHROUDX-COMPUTED",
+    "intentCommitment": "CHAIN-OBSERVABLE",
+    "txSignature": "CHAIN-OBSERVABLE",
+    "receiptVerifications": "SHROUDX-COMPUTED",
+  },
+  "baselineIndependentlyVerifiable": false, // stays false until OQ-7 closes
+}
+```
+
+**The rule this encodes, in one sentence:** _the executed amounts are on-chain; the improvement claim
+is not._ `amm_baseline_out_raw`, `price_improvement_raw` and `improvement_bps` describe what the AMM
+_would_ have paid had no MM quoted — a counterfactual that appears in no transaction. They are
+ShroudX's assertion about its own routing decision, and a UI must not render them with the same
+visual weight as a chain-verified balance delta.
+
+**What this does not undermine.** `amm_in_raw`, `amm_out_raw`, `mm_in_raw`, `mm_out_raw`, `fee_raw`
+and `intent_commitment` _are_ independently checkable from the confirmed transaction. The receipt is
+a **partially** independently verifiable artifact, and the honest label is exactly that.
+
 ### 3.13 `GET /api/v1/portfolio`
 
 Positions derived from confirmed executions + on-chain token balances (explicitly labelled
 with `fetchedAt`).
 
-### 3.14 `GET /api/v1/intents/:id/commitment` — **new in revision 3 (R3-02)**
+### 3.14 `GET /api/v1/intents/:id/commitment` — **new in revision 3 (R3-02), corrected in revision 4 (R4-02/R4-06)**
 
 Returns the commitment **and its salt**, to the owning trader only.
 
 ```jsonc
 {
   "intentId": "…",
-  "commitment": "…", // hex, the digest published in the on-chain memo
-  "commitmentSalt": "…", // hex, 32 bytes - NEVER on-chain, NEVER in a receipt
+  "commitment": "…", // hex, 64 lowercase chars — the digest published in the on-chain memo
+  "commitmentSalt": "…", // hex, 32 bytes (64 hex chars) — never on-chain, never in a receipt
   "saltCreatedAt": "…",
-  "algorithm": "SHA-256(canonical_json || salt)",
+  "amountCommitment": "…", // hex, 64 lowercase chars — the inner digest over the amounts
+  "mmAllowlistHash": "…", // hex, 64 lowercase chars
+  "publicTerms": {
+    // exactly the eight canonical preimage fields; see 08 §4.3.2
+    "domain": "shroudx.intent.commitment.v1",
+    "intent_id": "…",
+    "market_id": "1",
+    "outcome": "yes",
+    "side": "buy",
+    "expires_at": "2027-01-01T00:00:00Z",
+    "amount_commitment": "…",
+    "mm_allowlist_hash": "…",
+  },
+  "commitmentVersion": 1,
+  // R4-02: this field is a POINTER, not a formula. Revision 3 wrote
+  // "SHA-256(canonical_json || salt)", which was a fifth paraphrase of a
+  // formula that five documents each paraphrased differently. The algorithm
+  // is defined once, in 08_PRIVACY_MODEL.md §4.3.1; this string names the spec.
+  "algorithm": "shroudx.intent.commitment.v1 (08_PRIVACY_MODEL.md §4.3.1)",
 }
 ```
+
+**`publicTerms` and the digests are returned because verification is not a one-line check.** A trader
+who has only `commitment` and `commitmentSalt` cannot recompute anything: the preimage needs the
+eight named fields, the serialisation order, and the two inner digests. Returning them makes the
+endpoint a _verification kit_ rather than a digest dump, and none of them is a secret — every field
+except the salt is already plaintext in the intent row or derivable from it.
 
 **Authorization.** The session must match `intents.owner_user_id`. Any other caller receives
 `404` (not `403`) — the same no-existence-leak rule as §3.5/§3.6. This endpoint is the _only_
@@ -345,6 +435,14 @@ Every response **must** emit an `audit_events` row with action `commitment_salt.
 body is written — the same rule that applies to the app service role reading the salt during
 verification.
 
+**R4-06 — the wording "the salt never leaves the platform" is withdrawn.** Revision 3 asserted it in
+`08_PRIVACY_MODEL.md` §4.3 while this endpoint returned the salt to the trader. Both statements were
+in the tree, and they contradict. The corrected statement is in `08_PRIVACY_MODEL.md` §4.3.7:
+
+> The salt is never published on-chain and never appears in a receipt, a receipt endpoint response,
+> or any market-maker-facing response. It is returned **only** to the authenticated owning trader,
+> and to the application service role for receipt verification (every such read is audited).
+
 **What it must never do:**
 
 | Forbidden                                       | Why                                                                    |
@@ -354,6 +452,7 @@ verification.
 | Put the salt in the memo / any on-chain payload | The chain is permanent and public                                      |
 | Let the retention role read it                  | That role's job is deletion; it must have no path to permanent data    |
 | Serve it from a cache without an audit row      | An unaudited read is indistinguishable from no audit at all            |
+| Return `403` for a non-owner                    | That confirms the intent exists; `404` is required                     |
 
 **This endpoint is not implemented.** It is specified here because four documents already cite it as
 the mechanism for D-030; a citation to a route that does not exist is a broken link, not a control.
@@ -413,17 +512,32 @@ recorded as an open question in `SECURITY_STATUS.md` §7.9, not glossed as a min
 {
   "quoteId": "…",
   "direction": "usdcToYes",
-  "fillContract": "PARTIAL_LINEAR", // or "ALL_OR_NOTHING" (ADR-0008 §6)
-  "priceNum": "98", // exact rational: out = in * priceNum / priceDen
+  "fillContract": "PARTIAL_LINEAR", // or "ALL_OR_NOTHING" (ADR-0008 §4.3)
+  "inAmountRaw": "5000000", // the quoted point: the size this quote is priced at
+  "outAmountRaw": "4900000", // MUST equal floor(inAmountRaw * priceNum / priceDen)
+  "priceNum": "98", // exact rational: out(x) = floor(x * priceNum / priceDen)
   "priceDen": "100",
-  "minFillInRaw": "1000000",
-  "maxInRaw": "5000000",
+  "minFillInRaw": "1000000", // smallest input this MM authorises
+  "maxInRaw": "5000000", // largest input this MM authorises
   "minOutFloorRaw": "9700000", // MM's own floor; NOT the trader's minOut
   "expiresAt": "…",
   "nonce": "…",
   "signature": "…",
 }
 ```
+
+**R4-09 — `inAmountRaw` and `outAmountRaw` are back, and they are not redundant.** Revision 3
+removed them after noting they "cannot express the signed fill contract", which was true but led to
+the opposite error: with only `priceNum`/`priceDen` the **quoted point** is not part of the signed
+payload, so a quote has no size at which it is priced and the receipt's `mm_in_raw`/`mm_out_raw` have
+nothing to reconcile against. Both are present now, and the schema forces them to agree with the rate
+(`13_DATABASE_DESIGN.md` §2.8):
+
+- `inAmountRaw` is the point the MM priced (`CHECK in_amount_raw BETWEEN min_fill_in_raw AND max_in_raw`);
+- `outAmountRaw` must equal `floor(inAmountRaw × priceNum / priceDen)` for `PARTIAL_LINEAR`, and for
+  `ALL_OR_NOTHING` the point _is_ the only authorised size.
+
+A quote whose declared point disagrees with its own rate is refused with `QUOTE_TERMS_INVALID`.
 
 Response: `201 { "state": "VALID" }` or `422` with a `rejectionCode`.
 
@@ -445,6 +559,45 @@ revision 2 for exactly that reason — the MM cannot sign a value it never recei
 not exist, and a revised price must arrive as a new `version` with the prior one explicitly
 `SUPERSEDED` (`13_DATABASE_DESIGN.md` §2.6.2). The router binds the **exact** `quoteId` to the
 routing decision and the execution, so a quote cannot mutate between selection and fill.
+
+**R4-09 — the submission contract, validated before the row is written.** Revision 3 described the
+two fill modes and enforced neither. The API now rejects an internally inconsistent quote with
+`422 QUOTE_TERMS_INVALID` _before_ attempting the insert, so an MM gets a precise reason instead of a
+raw `23514`:
+
+| Rule                                                                                          | Applies to     | Violation                 |
+| --------------------------------------------------------------------------------------------- | -------------- | ------------------------- |
+| `priceNum > 0` and `priceDen > 0`                                                             | both           | `QUOTE_TERMS_INVALID`     |
+| `minFillInRaw ≤ maxInRaw`                                                                     | both           | `QUOTE_TERMS_INVALID`     |
+| `fillContract = 'ALL_OR_NOTHING'` ⟹ `minFillInRaw = maxInRaw = inAmountRaw`                   | ALL_OR_NOTHING | `QUOTE_TERMS_INVALID`     |
+| `fillContract = 'PARTIAL_LINEAR'` ⟹ `outAmountRaw = floor(inAmountRaw × priceNum / priceDen)` | PARTIAL_LINEAR | `QUOTE_TERMS_INVALID`     |
+| `minFillInRaw ≤ inAmountRaw ≤ maxInRaw`                                                       | both           | `QUOTE_TERMS_INVALID`     |
+| `minOutFloorRaw ≤ floor(inAmountRaw × priceNum / priceDen)`                                   | both           | `QUOTE_TERMS_INVALID`     |
+| `maxInRaw` must not exceed the MM's declared commercial limit                                 | both           | `VALIDATION_FAILED`       |
+| A new `version` requires the prior version for `(rfqId, mmId)` to be `SUPERSEDED` first       | both           | `CONFLICT`                |
+| `signature` verifies over the canonical payload (ADR-0007)                                    | both           | `QUOTE_INVALID_SIGNATURE` |
+
+**The exact arithmetic, stated once (the authority is `ADR-0008` §4.3.2):**
+
+```text
+PARTIAL_LINEAR  out(x) = floor(x * priceNum / priceDen)   -- integer, always toward the MM
+ALL_OR_NOTHING  out(x) = outAmountRaw, and x must equal maxInRaw
+```
+
+`x * priceNum` is evaluated in arbitrary precision and only the final floor is cast to an integer, so
+a large `priceNum` cannot overflow. Every quantity is a decimal **string** in the JSON body (the
+convention in §1) and an integer base unit in the database — never a float, never a JSON number.
+
+**What the router must never do, and what the schema now prevents it from doing.** The router may not
+prorate an `ALL_OR_NOTHING` quote (the `CHECK` refuses a stored range), may not fill a
+`PARTIAL_LINEAR` quote outside `[minFillInRaw, maxInRaw]` (the `CHECK` and the router gate both
+refuse), and may not mutate a selected quote's terms (the `quotes_terms_immutable` trigger refuses).
+Negative controls N-26, N-27 and N-28 in `scripts/validate-schema.negtest.mjs` prove each of those
+refusals is load-bearing rather than decorative.
+
+**Still open, and not claimed as solved:** `minOutFloorRaw` is the MM's own floor and is enforced by
+the router, **not** by any on-chain program — an MM-only settlement has no program-enforced minimum
+(`ADR-0004` §6.4). That is a disclosed weaker guarantee, not a missing check.
 
 ## 5. Admin endpoints (server-side role enforced)
 
@@ -485,16 +638,19 @@ two cannot drift.
 
 **Revision 3 — the tests that this document's corrections require, and that do not exist:**
 
-| #   | Test                                        | Asserts                                                                                                                        |
-| --- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `mm-rfq-view-discloses-exactly-the-minimum` | The §4 payload contains market, direction and `inAmountRaw`, and **no** wallet/floor/other-quote/intent id. Test 15 in `08` §9 |
-| 2   | `commitment-salt-endpoint-owner-only`       | §3.14 returns 404 (not 403) for a non-owner, and emits `commitment_salt.read` on success                                       |
-| 3   | `commitment-salt-never-in-receipt-or-memo`  | §3.12 body and the memo payload contain no salt. Test 18                                                                       |
-| 4   | `receipt-verification-appends`              | Two `/verify` calls produce `seq` 1 then 2; the receipt row is byte-identical between them                                     |
-| 5   | `baseline-is-an-outcome-not-an-assumption`  | §3.4 returns `baseline.state` and never a bare `ammBaseline` object; with OQ-1 open it is `UNAVAILABLE`                        |
-| 6   | `no-amm-share-field-anywhere`               | No response body contains `mmShareBps`/`ammShareBps`/`ammShare`; the deleted floor cannot reappear in the wire format          |
-| 7   | `execute-fails-closed-without-baseline`     | §3.9 returns `AMM_BASELINE_REQUIRED` rather than an unsigned tx, while OQ-1 is open                                            |
-| 8   | `error-code-set-matches-adr-0008`           | The §2 list and `ADR-0008` §8 are equal as sets — no code exists for a deleted policy, none is missing                         |
+| #   | Test                                        | Asserts                                                                                                                                                                                           |
+| --- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `mm-rfq-view-discloses-exactly-the-minimum` | The §4 payload contains market, direction and `inAmountRaw`, and **no** wallet/floor/other-quote/intent id. Test 15 in `08` §9                                                                    |
+| 2   | `commitment-salt-endpoint-owner-only`       | §3.14 returns 404 (not 403) for a non-owner, and emits `commitment_salt.read` on success                                                                                                          |
+| 3   | `commitment-salt-never-in-receipt-or-memo`  | §3.12 body and the memo payload contain no salt. Test 18                                                                                                                                          |
+| 4   | `receipt-verification-appends`              | Two `/verify` calls produce `seq` 1 then 2; the receipt row is byte-identical between them                                                                                                        |
+| 5   | `baseline-is-an-outcome-not-an-assumption`  | §3.4 returns `baseline.state` and never a bare `ammBaseline` object; with OQ-1 open it is `UNAVAILABLE`                                                                                           |
+| 6   | `no-amm-share-field-anywhere`               | No response body contains `mmShareBps`/`ammShareBps`/`ammShare`; the deleted floor cannot reappear in the wire format                                                                             |
+| 7   | `execute-fails-closed-without-baseline`     | §3.9 returns `AMM_BASELINE_REQUIRED` rather than an unsigned tx, while OQ-1 is open                                                                                                               |
+| 8   | `error-code-set-matches-adr-0008`           | The §2 list and `ADR-0008` §8 are equal as sets — no code exists for a deleted policy, none is missing                                                                                            |
+| 9   | `quote-terms-invalid-is-typed`              | §4 rejects `ALL_OR_NOTHING` with a range and `PARTIAL_LINEAR` with a mismatched rate as `422 QUOTE_TERMS_INVALID`, not `500` (**R4-09**)                                                          |
+| 10  | `receipt-provenance-matches-adr-0006`       | Every field in §3.12's `provenance` map matches `ADR-0006` §3.7.2 exactly, and `baselineIndependentlyVerifiable` is `false` (**R4-07**)                                                           |
+| 11  | `commitment-endpoint-is-a-verification-kit` | §3.14's body, fed to the canonical serialiser in `08` §4.3.2, reproduces `commitment` — proving the endpoint is sufficient to verify without trusting the server's `algorithm` string (**R4-02**) |
 
 **None of these is written.** §8's blanket claim ("every endpoint has a test") was true of the
 _design intent_ and is false of the repository: **no endpoint exists and no contract test exists.**

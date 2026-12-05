@@ -330,8 +330,8 @@ check. This is a weaker guarantee than the AMM path and is not presented as equi
 
 ## 7. ATA prerequisites — every account, who creates it, who pays
 
-`createAssociatedTokenAccountIdempotent` costs ≈0.00204 SOL rent, **refundable only if the account
-is later closed**. The payer is the fee payer of that instruction.
+`createAssociatedTokenAccountIdempotent` costs ≈0.00204 SOL rent (2,039,280 lamports), **refundable
+only if the account is later closed**. The payer is the fee payer of that instruction.
 
 | ATA                   | Needed for                                                         | Must pre-exist?           | Created by                      | Rent paid by           |
 | --------------------- | ------------------------------------------------------------------ | ------------------------- | ------------------------------- | ---------------------- |
@@ -342,7 +342,20 @@ is later closed**. The payer is the fee payer of that instruction.
 | **MM NO**             | D3 send; D4 receive                                                | **YES**                   | MM, out of band                 | **MM**                 |
 | **MM collateral**     | D1/D3 receive; D2/D4 send                                          | **YES**                   | MM, out of band                 | **MM**                 |
 | **`dao_usdc`**        | every AMM leg                                                      | **YES, protocol-wide**    | PREDICT, out of band            | n/a                    |
-| **`creator_usdc`**    | every AMM leg (SDK passes `Some` for non-creator swappers)         | **YES, per market**       | market creator, out of band     | n/a                    |
+| **`creator_usdc`**    | every AMM leg **unless the trader is `market.authority`**          | **YES, per market**       | market creator, out of band     | n/a                    |
+
+**R4-08 — the maximum rent exposure is three ATAs, not two.** Revisions 1–3 listed "trader YES and
+trader NO (~0.00204 SOL rent each)" and omitted `trader collateral`, which `pm_amm::swap` also
+declares with `constraint = user_collateral.owner == signer.key()`. A trader with exactly 2× rent in
+their wallet would build a transaction that fails at the third ATA creation. The correct maximum is
+**3 × 2,039,280 = 6,117,840 lamports**, and it applies only to the ATAs that are actually missing —
+an existing ATA costs nothing to "create" because the instruction is idempotent and returns early.
+
+**R4-08 — `creator_usdc` is conditionally required.** The SDK's `buildSwap` computes
+`authority.equals(p.signer) ? null : getAssociatedTokenAddress(...)`, so when the trader _is_ the
+market creator the account is passed as `None` and need not exist. The prerequisite (E4) is therefore
+"exists **or** the trader is `market.authority`", and a router that demanded it unconditionally would
+refuse a market its own creator can trade.
 
 ### 7.1 Why the trader's YES **and** NO ATAs are always required for an AMM leg
 

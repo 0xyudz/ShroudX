@@ -4,6 +4,12 @@ All notable changes to SHROUDX. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). This project is pre-release (`0.0.0`) and has no
 deployed release.
 
+**Current revision: 4** (2026-12-06) — response to a ten-finding review (R4-01…R4-10). Entries
+below are labelled by the revision that introduced them; revisions 1–3 are retained verbatim so the
+correction history stays auditable. **Revision 4 added no application code.** The changes are DDL,
+validator assertions, negative controls, banned-claim rules, and corrections to claims that were
+not true. See `docs/28_REVISION_4_REPORT.md`.
+
 ---
 
 ## [Unreleased]
@@ -39,23 +45,27 @@ deployed release.
 - **Reporting documents**: `IMPLEMENTATION_STATUS.md`, `TESTING_STATUS.md`,
   `SECURITY_STATUS.md`, `CHANGELOG.md`.
 - **`scripts/validate-schema.mjs`** — executes every `sql` block in `13_DATABASE_DESIGN.md`
-  against PGlite in document order, then asserts invariants behaviourally. **Revision 3: 22 blocks,
-  23 tables, 23 FKs, 99 checks, 7 partial unique indexes, 6 triggers, 79 assertions.**
-- **`scripts/validate-schema.negtest.mjs`** — **revision 3: 16 controls** (N-01…N-15 plus a
+  against PGlite in document order, then asserts invariants behaviourally. **Revision 4: 23 blocks,
+  26 tables, 30 FKs, 112 checks, 6 partial unique indexes, 13 triggers, 119 assertions.**
+- **`scripts/validate-schema.negtest.mjs`** — **revision 4: 31 controls** (N-01…N-30 plus a
   control-of-controls), each removing one review-mandated guarantee from a `.scratch/` copy. Each
   must fail **for the right reason**: the harness rejects a parse failure as a pass and prints the
   assertion that broke. A gate that has never been observed to fail is not evidence.
 - **`docs/24_TRACEABILITY_MATRIX.md`** — every review finding mapped to the document that resolves
-  it, with an evidence tier per row. **Revision 3: 105 rows**, with the `T1`–`T3` off-chain scale
-  kept separate from the `E0`–`E4` on-chain scale.
+  it, with an evidence tier per row. **Revision 4: 115 rows** (78 closed, 13 design, 19 correction,
+  2 withdrawal, 2 re-confirmed, **1 open** — R4-08), with the `T1`–`T3` off-chain scale kept separate
+  from the `E0`–`E4` on-chain scale.
 - **`docs/27_REVISION_3_REPORT.md`** — the review-response narrative. For each of the six findings
   (R3-01…R3-06) and four check areas (A–D): what was wrong, which document says what now, the
   decision, the test that would prove it, the evidence that exists **today**, and what is still
   unresolved. Every row that has no test says so. §6 is a ten-item honest gap list, §7 a ten-item
   non-claim list, §8 a reviewer's checklist.
-- **`docs/25_OPEN_QUESTIONS.md`** — OQ-1…OQ-9 and P2-Q1…P2-Q9, each with the evidence required to
+- **`docs/28_REVISION_4_REPORT.md`** — the same structure for the ten R4 findings, plus the
+  reproduction step for each: the finding was re-derived from the revision-3 files rather than
+  taken from a summary, and §1 records what was actually observed.
+- **`docs/25_OPEN_QUESTIONS.md`** — OQ-1…OQ-11 and P2-Q1…P2-Q10, each with the evidence required to
   close it and what is blocked while it stays open.
-- **`docs/26_DECISION_LOG.md`** — D-001…D-035, W-001…W-019 (withdrawn claims), DF-001…DF-010
+- **`docs/26_DECISION_LOG.md`** — D-001…D-040, W-001…W-023 (withdrawn claims), DF-001…DF-012
   (deferrals). Nothing is marked `APPROVED`.
 - **(revision 3)** **`intent_commitments`** — a new table holding `commitment_salt` and
   `commitment` with `ON DELETE RESTRICT`, no delete path, and an append-only trigger. See
@@ -79,6 +89,44 @@ deployed release.
 - **(revision 3)** **Salt authorization surface** documented in `ADR-0006` §5.1.1: app service role
   (audited), owning trader, operator/auditor break-glass; not MMs, not the public API, not the
   retention role; never on-chain, never in a receipt.
+- **(revision 4)** **`docs/28_REVISION_4_REPORT.md`** — the review-response narrative for the ten
+  R4 findings: what was observed in the revision-3 tree, what changed, the evidence that exists
+  today with exact commands and exit codes, what is still unresolved, and a reviewer checklist.
+- **(revision 4)** **`intent_commitments` extended** — `commitment_version`, `public_terms` (jsonb),
+  `amount_commitment`, `mm_allowlist_hash`. The raw amount fields are **not** retained; the two inner
+  digests let the commitment be recomputed after the retention job has purged the intent mirrors.
+  All three hex fields are `CHECK (~ '^[0-9a-f]{64}$')`, and shape/identity/equality `CHECK`s bind
+  `public_terms` to the columns so the retained copy cannot disagree with what was published.
+- **(revision 4)** **`domain_events_archive`, `audit_events_archive`, `retention_watermarks`** — the
+  tables the retention job's archive-then-delete (R9) actually needs. Archive tables are append-only
+  by trigger; the watermark advances with `GREATEST` so a re-run cannot move it backwards.
+- **(revision 4)** **`quotes` fill-contract `CHECK`s** — `ALL_OR_NOTHING` requires
+  `min_fill_in_raw = max_in_raw`; `PARTIAL_LINEAR` requires
+  `out_amount_raw = floor(max_in_raw × price_num / price_den)`; `in_amount_raw` must lie inside
+  `[min_fill_in_raw, max_in_raw]`. A prorated fill outside the signed terms is now refused by the
+  database rather than by the router's good behaviour.
+- **(revision 4)** **Composite keys and foreign keys binding the settlement graph** — `quotes
+UNIQUE (id, rfq_id, mm_id)`, `rfq_sessions UNIQUE (id, intent_id)`, `routing_decisions.rfq_id` +
+  `UNIQUE (id, intent_id)` + `UNIQUE (id, rfq_id)`, `routing_decision_legs` gaining
+  `intent_id`/`rfq_id`/`mm_id` + `UNIQUE (decision_id, quote_id)`, and the matching composite FKs.
+  An execution can no longer reference a decision from a different intent, and a leg can no longer
+  reference a quote from a different RFQ.
+- **(revision 4)** **Four new triggers**: `executions_block_after_success` (no new attempt after a
+  `CONFIRMED` settlement), `executions_quote_selected` (a leg's quote must be `SELECTED`),
+  `executions_identity_immutable` (no rebinding of a historical execution), `quotes_terms_immutable`
+  (the mutable set is exactly `{state, superseded_by, rejection_code, verified_at}`), plus
+  `routing_leg_quote_selected`. **`quotes_terms_immutable` was claimed in prose in revision 3 and did
+  not exist** — the claim is now true.
+- **(revision 4)** **`executions_one_blocking_per_intent`** replaces the two prior partial unique
+  indexes. One index over all six blocking states is the guarantee; the second index let a `FAILED`
+  row sit beside a `CONFIRMED` one, so a second attempt could exist after a successful settlement.
+- **(revision 4)** **`08_PRIVACY_MODEL.md` §4.3.1–§4.3.8** — the single authoritative commitment
+  definition: exact eight-key ordered preimage, byte encoding, 32-byte salt, domain separation,
+  two-level construction, and a **golden test vector** reproduced by the validator.
+- **(revision 4)** **`OQ-10`** (E1–E12 completeness), **`OQ-11`** (rent figure), **`P2-Q10`** (MM
+  inventory reservation) in `25_OPEN_QUESTIONS.md`; **`DF-011`/`DF-012`** in the decision log;
+  **`TD-18`** (uncontrolled analytics snapshots), **`TD-19`** (E1–E12 source-inspected only),
+  **`TD-20`** (no production migration file).
 
 ### Changed
 
@@ -167,6 +215,50 @@ deployed release.
   by the routing algorithm.
 - **`packages/config`** gains `routing.maxLegs`, `routing.allowSplit` and `routing.maxRequotes`;
   `routing.requireAmmLeg` is **deleted**.
+- **(revision 4)** **`13_DATABASE_DESIGN.md` revised again (REVISED 4)** — 23 → **26 tables**
+  (the two archive tables and the watermark table), 23 → **30 foreign keys**, 99 → **112 check
+  constraints**, 7 → **6 partial unique indexes** (`executions_one_unresolved_per_intent` and
+  `executions_one_confirmed_per_intent` merged into one `executions_one_blocking_per_intent`, which
+  is strictly stronger), 6 → **13
+  triggers**. `intent_commitments` extended; `quotes` fill contract enforced; the settlement graph
+  bound by composite keys; `executions` gains the blocking index, the after-success trigger and the
+  identity-immutability trigger; §2.10.6 added (which states block a new attempt); R8 rewritten to
+  retain any RFQ referenced by settlement evidence; R9 rewritten as archive-then-delete with a
+  per-row archive guard and a monotonic watermark; §2.7.2 extended from E1–E8 to **E1–E12**;
+  §2.5.3 gains the retained-preimage inventory.
+- **(revision 4)** **`08_PRIVACY_MODEL.md` §4.3 rewritten** — five documents paraphrased the
+  commitment differently and the `ADR-0006` form covered the two fields retention destroys, so
+  post-retention verification was impossible as specified. §4.3.1 is now the one authoritative
+  definition; §4.3.7 is a nine-row salt reader table that replaces the withdrawn slogan: the salt is
+  not "never leaving the platform" — it is returned to the owning trader and the audited service role,
+  and never on-chain, never in a receipt, never MM-facing.
+- **(revision 4)** **`ADR-0006` revised again (REVISED 4)** — §5.1.1 salt policy corrected (R4-06);
+  §7.2 two-level construction, formula no longer restated (R4-02); §3.2.1 five operations
+  distinguished + surviving-linkage + backup/WAL/replica/restoration tables (R4-10); §3.7.1–§3.7.2
+  four provenance classes and a 15-row field table (R4-07).
+- **(revision 4)** **`ADR-0008` revised again (REVISED 4)** — §2.1 E1–E12; **new §2.1.2** account
+  graph (12-account `swap` IDL, ownership/debit table, existence-vs-creation-vs-payer-vs-rent
+  table); **new §2.1.3** prerequisite→instruction mapping; §4.3.1–§4.3.4 R4-09 enforcement, exact
+  integer arithmetic and seven normative boundary vectors; §8 gates extended to E1–E12.
+- **(revision 4)** **`ADR-0004` revised again (REVISED 4)** — §7 ATA table corrected: **three** trader
+  ATAs, 6,117,840 lamports max, charged only for ATAs actually missing; `creator_usdc` conditional on
+  the trader being the market creator.
+- **(revision 4)** **`14_API_SPECIFICATION.md` revised (REVISED 4)** — §2 gains eight typed error
+  codes; §3.12 a per-field `provenance` map; §3.14 the verification kit with the salt wording
+  corrected; §4 quote submission rules with `inAmountRaw`/`outAmountRaw` restored and the arithmetic
+  spec; §8 contract tests 9–11.
+- **(revision 4)** **`05_INTEGRATION_VERIFICATION_PM_AMM.md`** — new §2.3.2, a 12-row account-level
+  verification table from the canonical IDL and `buildSwap`, labelled `T1` with the missing devnet
+  matrix stated.
+- **(revision 4)** **`24_TRACEABILITY_MATRIX.md` revised (REVISED 4)** — §4.1 with all ten R4 rows;
+  §7 recounted 105 → **115** with a new `Open` bucket because **R4-08 is genuinely open**; §8 the
+  revision-4 file table.
+- **(revision 4)** **`26_DECISION_LOG.md` revised (REVISED 4)** — D-036…D-040, W-020…W-023,
+  DF-011/DF-012, process rule 9 ("a claim that X never happens must name the mechanism, and the
+  mechanism must be in the same tree"). §5 still records **nothing as `APPROVED`**.
+- **(revision 4)** **`02_TECHNICAL_DEBT.md` revised (REVISED 3)** — TD-15 narrowed to the two-level
+  construction; TD-18/TD-19/TD-20 added. **No debt was paid down in revision 4**; three new debts
+  were recorded because the review surfaced limitations previously described as solved.
 
 ### Fixed
 
@@ -285,6 +377,47 @@ deployed release.
   18 and 24"; those shifted as assertions were added, so the citations still resolved — to
   _different_ assertions. Every citation in `22`, `24`, `26` and `TESTING_STATUS.md` now uses the
   **printed assertion label**, which cannot drift because it is part of the assertion's own message.
+- **(revision 4) R4-01 — retention destroyed settlement evidence.** R8 deleted every aged
+  `rfq_sessions` row, and `quotes`, `routing_decision_legs` and `executions` reference it. A
+  `SELECTED` quote cited by a routing decision and an execution could not survive the job; the job
+  failed on the FK instead of preserving the evidence, so the "delete" either errored or — if the FKs
+  were ever loosened — would have taken the audit trail with it. R8 now retains any RFQ referenced by
+  a decision, a leg or an execution, and deletes only unreferenced aged sessions.
+- **(revision 4) R4-02 — five documents specified the commitment differently, and one form was
+  unsatisfiable.** The `ADR-0006` preimage included `in_amount_raw` and `min_out_raw`, which retention
+  destroys 90 days after an intent goes terminal — so historical receipt verification was impossible
+  as written. `08_PRIVACY_MODEL.md` §4.3.1 is now the single authoritative definition with a golden
+  vector, and the two-level construction keeps the published digest from being a direct function of
+  the amounts.
+- **(revision 4) R4-03 — a second execution could exist beside a successful one.** The two partial
+  unique indexes did not block a `FAILED` (or `BUILDING`) row appended after a `CONFIRMED`
+  settlement, so a retry could be attempted against an intent that had already settled.
+  `executions_one_blocking_per_intent` covers all six blocking states, and
+  `executions_block_after_success` closes the remaining path. A retry after a definitive `FAILED`
+  stays permitted; `UNKNOWN` blocks until reconciled.
+- **(revision 4) R4-04 — R9 was prose, not SQL.** Nothing between `RETENTION_JOB_BEGIN` and
+  `RETENTION_JOB_END` archived `domain_events`/`audit_events`, and the documented archive-and-delete
+  was described rather than implemented. The archive tables, the watermark table, the
+  archive-then-delete statements, the per-row `EXISTS` archive guard and the monotonic watermark are
+  now real DDL and real SQL, executed by the validator and proven by N-18…N-20 and N-30.
+- **(revision 4) R4-05 — nothing tied an execution to its intent, or a leg to its RFQ.** An execution
+  could name a routing decision belonging to another intent; a decision could name another intent's
+  RFQ; a leg could cite a quote from a different RFQ; a superseded quote could be bound after the
+  fact. Five composite FKs and three binding triggers close these, with positive fixtures beside each
+  negative one.
+- **(revision 4) R4-09 — the fill contract was prose and an immutability trigger was a fiction.**
+  `fill_mode` had no `CHECK` tying it to the amounts, so an all-or-nothing quote could carry a range
+  and be prorated with no signed authorization. And §2.8 claimed a `BEFORE UPDATE` immutability
+  trigger that **did not exist**. Both are now real; N-26…N-28 prove they are load-bearing.
+- **(revision 4) A cross-RFQ assertion passed for the wrong reason.** It was rejected by a `NOT NULL`
+  violation before the composite FK was ever reached. Fixed with a dedicated intent and RFQ, plus a
+  positive control proving the same decision is accepted when its RFQ matches — without which any
+  rejection at all would have satisfied the assertion.
+- **(revision 4) Two negative controls were not sensitive to their mutations** (N-28/N-29): the
+  fixture never reached the `CHECK`. Fixed by adding a VALID-state quote fixture and four
+  `public_terms` binding assertions. **N-23 weakened a foreign key instead of dropping it**, so the
+  control "passed" on a parse error — the harness now rejects a block-level parse failure as a pass
+  reason.
 
 ### Removed
 
@@ -307,6 +440,18 @@ deployed release.
   `intent_secrets`** (W-013) — the location made permanence impossible.
 - **(revision 3)** The claim that `intents.owner_wallet` is purged with the intent mirror (W-014).
 - **(revision 3)** The retention case for `state = 'REJECTED'` (W-015) — that state does not exist.
+- **(revision 4)** **Withdrawn (W-020): "The commitment salt never leaves the platform"** — false: the
+  platform's own `GET /api/v1/intents/:id/commitment` returns it to the owning trader. Both sentences
+  were in the tree at once.
+- **(revision 4)** **Withdrawn (W-021): "Every field in a receipt is readable from the chain"** — false:
+  `amm_baseline_out_raw`, `price_improvement_raw` and `improvement_bps` describe a counterfactual that
+  appears in no transaction.
+- **(revision 4)** **Withdrawn (W-022): "Purging `owner_wallet` anonymises the trader's history"** —
+  false: `owner_user_id`, `wallet_links.address` and `auth_nonces.wallet` all survive, so the
+  account→wallet→intent chain is never broken.
+- **(revision 4)** **Withdrawn (W-023): "The trader can create both YES and NO ATAs (~0.00204 SOL
+  rent each)"** — false: `pm_amm::swap` declares **three** trader ATAs, and "can create" is the wrong
+  predicate because the idempotent create is a no-op when the account exists.
 
 ### Known issues / not done
 
@@ -323,6 +468,23 @@ deployed release.
 - **No application tests exist for the revision-3 invariants.** The schema refuses invalid states;
   nothing proves the application never attempts them. Tests 15–22 are specified and unwritten.
   **(B9)**
+- **No application tests exist for the revision-4 invariants either.** R4-01…R4-05 and R4-09 are
+  database invariants and were answered with 40 schema assertions and 15 negative controls. R4-06,
+  R4-07 and R4-10 need _application_ tests (salt-reader authorization, receipt provenance rendering,
+  purge behaviour across surviving tables) and **none exists**. A longer list of schema assertions
+  does not narrow that gap. **(B9)**
+- **The E1–E12 prerequisite list is source-inspected, not executed** (R4-08, OQ-10, OQ-11). It was
+  derived from the canonical `swap` IDL and `buildSwap`. A missed prerequisite is invisible until a
+  settlement fails for a reason no gate predicted — and because the failure happens inside a composed
+  transaction, the trader pays the fee for the failure. The ATA rent figure is derived, not observed
+  via `getMinimumBalanceForRentExemption`. **(B11, TD-19)**
+- **No production migration file exists.** `13_DATABASE_DESIGN.md` is the source of truth and its SQL
+  blocks are executed by the validator against **PGlite**. A Drizzle migration against server
+  PostgreSQL is a different artifact and has never been executed. Production-migration verification
+  is **outstanding**. **(B12, TD-20)**
+- **Analytics/export snapshots are outside the retention and erasure controls** (R4-10, TD-18). Any
+  warehouse export, BI replica or log sink copying `intents` re-discloses `owner_wallet` after the
+  purge, outside every mechanism documented in `ADR-0006` §3.2.1.
 - **The retention job is not implemented.** The SQL is proven against the DDL; there is no
   scheduler, no TypeScript job, and no evidence it reaches backups or replicas. **(B10)**
 - **Devnet RPC faucet is closed** (HTTP 410); funded two-wallet tests are blocked. (TD-11)
@@ -345,13 +507,17 @@ marked approved without explicit review (`docs/26_DECISION_LOG.md` §4). The pre
 | 0001 | Modular monolith with lint-enforced layer boundaries                            | ADOPTED (pending review)     |
 | 0002 | `@solana/web3.js` v1 path; no `@solana/kit`                                     | ADOPTED (pending review)     |
 | 0003 | Postgres semantics; PGlite locally                                              | ADOPTED (pending review)     |
-| 0004 | Settlement composition                                                          | **REVISED 3 — NOT APPROVED** |
+| 0004 | Settlement composition                                                          | **REVISED 4 — NOT APPROVED** |
 | 0005 | Privacy construction (XChaCha20-Poly1305 + HKDF + Ed25519; ZK/TEE/FHE rejected) | ADOPTED (pending review)     |
-| 0006 | Sensitive-data inventory and lifecycle                                          | **REVISED 3 — NOT APPROVED** |
+| 0006 | Sensitive-data inventory and lifecycle                                          | **REVISED 4 — NOT APPROVED** |
 | 0007 | MM authentication (hashed API key + Ed25519 per request)                        | ADOPTED (pending review)     |
-| 0008 | Execution routing                                                               | **REVISED 3 — NOT APPROVED** |
+| 0008 | Execution routing                                                               | **REVISED 4 — NOT APPROVED** |
 | 0009 | In-process jobs, no broker in v1                                                | ADOPTED (pending review)     |
 
-**Revision 3 did not change any status.** No ADR moved toward approval, no open question closed,
-and no evidence tier was promoted. Six findings were corrected and the schema layer gained 24
-assertions and 6 negative controls; that is more testing of the design, not more of the system.
+**Revision 4 did not change any status either.** No ADR moved toward approval, no open question was
+closed, and no evidence tier was promoted. Ten findings were reproduced and corrected across eleven
+documents; the schema layer gained **40 assertions and 15 negative controls**, and the banned-claim
+gate gained 5 rules and 15 fixtures. That is more testing of the design and narrower claims about
+what it protects — **not more of the system**. The application layer is exactly as empty as it was,
+and **R4-08 is recorded as `Open`** rather than closed, because a corrected document is not a proven
+prerequisite list.

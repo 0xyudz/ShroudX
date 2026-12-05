@@ -1,7 +1,7 @@
-# ADR-0008 (REVISED 3) — Execution routing: a constrained optimizer with explicit quote contracts
+# ADR-0008 (REVISED 4) — Execution routing: a constrained optimizer with explicit quote contracts
 
-**Status:** **NOT APPROVED — pending review.** Supersedes the original ADR-0008 (the 25% floor),
-revision 1 and revision 2.
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Supersedes the original ADR-0008 (the 25%
+floor), revision 1, revision 2 and revision 3.
 **Date:** 2026-12-05
 **Sponsor requirement:** verified in `docs/23_SPONSOR_REQUIREMENTS.md`. **No percentage, ratio or
 share requirement exists.** The 25% floor is not reintroduced in any form.
@@ -26,6 +26,14 @@ share requirement exists.** The 25% floor is not reintroduced in any form.
 | **R3-06** | C3 said the AMM is "**always** executable as counterparty of last resort". It is not. C3 is now conditional on E1–E8, and the router must not promise a fallback for an inexecutable market           | §2.1, §8 |
 | —         | Baseline availability became an explicit four-state gate (`PENDING`/`AVAILABLE`/`STALE`/`UNAVAILABLE`) that every candidate passes through                                                            | §2.1.1   |
 | —         | §8 rewritten: market-level gates (E1–E8) separated from per-quote gates; the reason codes now match the canonical prerequisite list in `13_DATABASE_DESIGN.md` §2.7.2; a malformed table row is fixed | §8       |
+
+**Corrections in revision 4:**
+
+| #         | Finding                                                                                                                                                                                                                                                                                                                                                                       | Where                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| **R4-08** | The E1–E8 prerequisite list was incomplete and wrong. E5 said "two ATAs" when `pm_amm::swap` requires **three** (`user_collateral`, `user_yes`, `user_no`), and it asked "can create" rather than "can pay for what is actually missing". Four prerequisites (E9–E12) were missing entirely. The list is now E1–E12, with an account graph and a prerequisite→instruction map | §2.1, §2.1.2, §2.1.3, §8 |
+| **R4-09** | The quote fill contract was prose only: nothing enforced `ALL_OR_NOTHING` exact size, `PARTIAL_LINEAR` rational output, or immutability of selected terms. Now schema-enforced, with an exact integer arithmetic spec and boundary vectors                                                                                                                                    | §4.3.1–§4.3.4            |
+| —         | `creator_usdc` prerequisite (E4) corrected: it is not required when the swapper **is** `market.authority`, because the SDK passes `None` in that case                                                                                                                                                                                                                         | §2.1                     |
 
 ---
 
@@ -71,22 +79,48 @@ executed result by more than the trader's slippage tolerance — which is worse 
 because it would be _believed_. C1 therefore reads: **no baseline ⟹ no route**, and the system
 represents the absence explicitly rather than fabricating a value.
 
-**Why C3 is conditional.** "Always executable" fails for eight independent reasons, each of which is
+**Why C3 is conditional.** "Always executable" fails for twelve independent reasons, each of which is
 a prerequisite the router checks before C-A may enter the candidate set:
 
-| #   | Prerequisite                                                             | Failure code                  |
-| --- | ------------------------------------------------------------------------ | ----------------------------- |
-| E1  | Market exists, unresolved, `end_ts` at least `min_time_to_expiry_s` away | `MARKET_NOT_EXECUTABLE`       |
-| E2  | `market.l_zero > 0` and reserves non-zero                                | `AMM_INSUFFICIENT_LIQUIDITY`  |
-| E3  | `dao_usdc` ATA exists on-chain                                           | `MARKET_DAO_ATA_MISSING`      |
-| E4  | `creator_usdc` ATA exists on-chain (F-15)                                | `MARKET_CREATOR_ATA_MISSING`  |
-| E5  | Trader can create **both** YES and NO ATAs (~0.00204 SOL rent each)      | `INSUFFICIENT_TRADER_BALANCE` |
-| E6  | A `market_state_snapshots` row exists at the baseline slot               | `MARKET_STATE_UNAVAILABLE`    |
-| E7  | **An exact, fee- and accrual-correct quote can be computed**             | `AMM_BASELINE_REQUIRED`       |
-| E8  | Program-data hash matches the configured expected hash                   | `PROGRAM_HASH_MISMATCH`       |
+| #   | Prerequisite                                                                        | Failure code                  |
+| --- | ----------------------------------------------------------------------------------- | ----------------------------- |
+| E1  | Market exists, unresolved, `end_ts` at least `min_time_to_expiry_s` away            | `MARKET_NOT_EXECUTABLE`       |
+| E2  | `market.l_zero > 0` and reserves non-zero                                           | `AMM_INSUFFICIENT_LIQUIDITY`  |
+| E3  | `dao_usdc` ATA exists on-chain                                                      | `MARKET_DAO_ATA_MISSING`      |
+| E4  | `creator_usdc` ATA exists on-chain **or** the trader _is_ `market.authority` (F-15) | `MARKET_CREATOR_ATA_MISSING`  |
+| E5  | Trader holds enough SOL for the **three** ATAs it may need to create, plus fees     | `INSUFFICIENT_TRADER_BALANCE` |
+| E6  | A `market_state_snapshots` row exists at the baseline slot                          | `MARKET_STATE_UNAVAILABLE`    |
+| E7  | **An exact, fee- and accrual-correct quote can be computed**                        | `AMM_BASELINE_REQUIRED`       |
+| E8  | Program-data hash matches the configured expected hash                              | `PROGRAM_HASH_MISMATCH`       |
+| E9  | The market's `vault`, `yes_mint`, `no_mint`, `collateral_mint` PDAs are readable    | `MARKET_NOT_EXECUTABLE`       |
+| E10 | Every MM-side ATA the plan will touch exists **and** holds enough balance           | `MM_INVENTORY_UNVERIFIED`     |
+| E11 | The trader's fee-payer lamports cover the transaction fee + priority fee            | `INSUFFICIENT_TRADER_BALANCE` |
+| E12 | The composed message fits the 1232-byte v0 limit for this direction and leg count   | `ATOMICITY_UNSUPPORTED`       |
 
-**The canonical list of these prerequisites is `13_DATABASE_DESIGN.md` §2.7.2 (E1–E8).** This table
+**The canonical list of these prerequisites is `13_DATABASE_DESIGN.md` §2.7.2 (E1–E12).** This table
 is a summary; where they disagree, §2.7.2 governs.
+
+**R4-08 — E5 was wrong twice, and E9–E12 were missing entirely.** Revision 3 said "trader can create
+**both** YES and NO ATAs (~0.00204 SOL rent each)". Both halves are wrong:
+
+1. **Three ATAs, not two.** `pm_amm::swap` requires `user_collateral`, `user_yes` **and** `user_no`,
+   each with `constraint = …owner == signer.key()` (`swap.rs`, verified). `user_collateral` is
+   omitted from the count, so a trader holding exactly the quoted SOL would build a transaction that
+   fails at ATA creation. The rent figure for three is **6,117,840 lamports** (3 × 2,039,280), not
+   4,078,560.
+2. **"Can create" is not the predicate.** `createAssociatedTokenAccountIdempotent` is a no-op when
+   the account exists, so a trader who already holds all three needs **zero** rent — and the old
+   check would have refused them. The correct predicate is _conditional on which accounts are
+   missing_: `lamports ≥ tx_fee + priority_fee + (missing_atas × 2_039_280)`.
+
+E9–E12 are prerequisites the composition genuinely needs and which no document previously listed:
+the four market PDAs must be _readable_ (a market row in the cache is not proof the on-chain accounts
+still exist); the MM's ATAs must exist **and be funded** (an MM with an empty ATA passes an existence
+check and then aborts the whole trade inside the transaction); the fee payer needs lamports beyond
+rent; and the v0 size ceiling is a real feasibility gate, not an implementation detail (OQ-5).
+
+**E7 is still the one that fails today.** E1–E6 and E8–E12 can all pass and the AMM leg still cannot
+be quoted. Nothing in this table may be read as "the AMM is available".
 
 **There is no AMM fallback for a market that is not executable.** If the AMM cannot execute, the
 product must say so and refuse — it must not promise a fallback that does not exist, and it must not
@@ -114,6 +148,90 @@ would conflate "we cannot price this right now" with "this intent is invalid", a
 product unusable whenever any prerequisite lags. The intent is bounded by `intents.expires_at`, and
 an intent that never becomes routable is reported as `EXPIRED` with its blocking reason — never as a
 silent success.
+
+### 2.1.2 The account graph — every account the composition touches (R4-08)
+
+Derived from the canonical IDL (`@pm-amm/sdk@0.2.0` `src/idl/pm_amm.json`, `swap` instruction: 12
+accounts) and the SDK's `buildSwap` (`dist/index.js`), not from prose. Ownership and flow:
+
+```text
+                       ┌─────────────────────── program PDA ───────────────────────┐
+                       │  market (Market)   vault (TokenAccount, USDC)              │
+                       │  yes_mint (Mint)   no_mint (Mint)                          │
+                       └────────────────────────────────────────────────────────────┘
+                              ▲ credit fee share            ▲ +swap_in / −gross_out
+                              │                              │
+   PROTOCOL_DAO ── owner of ──┤ dao_usdc (USDC ATA)          │
+ market.authority ─ owner of ─┤ creator_usdc (USDC ATA, OPTIONAL)
+                              │
+   trader (signer, fee payer) ─┬─ user_collateral (USDC ATA, owner = trader)
+                               ├─ user_yes      (YES  ATA, owner = trader)
+                               └─ user_no       (NO   ATA, owner = trader)
+   market maker (2nd signer) ──┬─ mm_collateral (USDC ATA, owner = MM)
+                               ├─ mm_yes        (YES  ATA, owner = MM)
+                               └─ mm_no         (NO   ATA, owner = MM)
+```
+
+**Who may debit what** — unchanged from `ADR-0004` §5 and re-verified against `swap.rs`:
+
+| Account                      | Owner              | Debit authority  | Enforced by                                        |
+| ---------------------------- | ------------------ | ---------------- | -------------------------------------------------- |
+| trader collateral/YES/NO ATA | trader             | trader signature | `constraint = …owner == signer.key()` + SPL Token  |
+| MM collateral/YES/NO ATA     | MM                 | MM signature     | SPL Token (transfer authority = owner)             |
+| market vault                 | program PDA        | program only     | `has_one = vault` + PDA seeds                      |
+| YES / NO mints               | program PDA        | program only     | `has_one = yes_mint` / `has_one = no_mint`         |
+| `dao_usdc`                   | `PROTOCOL_DAO`     | never debited    | `constraint = dao_usdc.owner == PROTOCOL_DAO`      |
+| `creator_usdc`               | `market.authority` | never debited    | handler check when `Some`                          |
+| SHROUDX (any key)            | —                  | **nothing**      | no delegation, no `approve`, no allowance anywhere |
+
+**Existence vs creation vs payer vs rent funding — four different questions, four different answers.**
+Revision 3 conflated them, which is how E5 lost an account.
+
+| Account              | Must exist before the tx?                          | Who creates it (if not)              | Who pays the creation fee | Rent refundable?                        |
+| -------------------- | -------------------------------------------------- | ------------------------------------ | ------------------------- | --------------------------------------- |
+| trader collateral    | no — idempotent create in-tx                       | SHROUDX build step, signed by trader | **trader**                | only on close, and only if balance is 0 |
+| trader YES           | no — idempotent create in-tx                       | SHROUDX build step, signed by trader | **trader**                | same                                    |
+| trader NO            | no — idempotent create in-tx                       | SHROUDX build step, signed by trader | **trader**                | same                                    |
+| MM collateral/YES/NO | **yes**                                            | MM, out of band                      | **MM**                    | n/a to SHROUDX                          |
+| `dao_usdc`           | **yes, protocol-wide**                             | PREDICT, out of band                 | PREDICT                   | n/a                                     |
+| `creator_usdc`       | **yes, per market** (unless trader is the creator) | market creator, out of band          | creator                   | n/a                                     |
+| market, vault, mints | **yes** (a market without them is not a market)    | PREDICT `initialize_market`          | PREDICT                   | n/a                                     |
+
+**SHROUDX never pays rent for any account it does not own on behalf of the trader, and never for an
+MM's or a market creator's account.** That is a hard rule, not a preference: paying a third party's
+rent would make SHROUDX a funder of counterparties, which the threat model forbids.
+
+### 2.1.3 Prerequisite → instruction mapping
+
+Each prerequisite is not decoration; it maps to an instruction that will fail without it. The
+mapping is what makes "prerequisite" a testable predicate rather than a checklist.
+
+| Instruction (composition)                              | Accounts it needs that can be missing | Prerequisite | On-chain error if missing                          |
+| ------------------------------------------------------ | ------------------------------------- | ------------ | -------------------------------------------------- |
+| `createAssociatedTokenAccountIdempotent` ×3 (C-A, C-C) | trader collateral, YES, NO            | **E5, E11**  | `InsufficientFundsForRent` / tx fee failure        |
+| `pm_amm::swap` (C-A, C-C)                              | market, vault, mints                  | **E1, E9**   | `AccountNotInitialized (3012)`                     |
+| `pm_amm::swap` (C-A, C-C)                              | `dao_usdc`                            | **E3**       | `AccountNotInitialized (3012)` / `InvalidVault`    |
+| `pm_amm::swap` (C-A, C-C)                              | `creator_usdc`                        | **E4**       | `AccountNotInitialized (3012)` (F-15)              |
+| `pm_amm::swap` (C-A, C-C)                              | trader collateral, YES, NO            | **E5**       | `AccountNotInitialized (3012)`                     |
+| `pm_amm::swap` (C-A, C-C)                              | curve state (`l_zero`, reserves)      | **E2**       | `InsufficientLiquidity` / `InsufficientOutput`     |
+| `spl_token::transfer` trader→MM (C-B, C-C)             | trader source ATA                     | **E5**       | `AccountNotInitialized (3012)`                     |
+| `spl_token::transfer` trader→MM (C-B, C-C)             | **MM destination ATA**                | **E10**      | `AccountNotInitialized (3012)` — aborts everything |
+| `spl_token::transfer` MM→trader (C-B, C-C)             | **MM source ATA + balance**           | **E10**      | `InsufficientFunds` — aborts everything            |
+| `spl_token::transfer` MM→trader (C-B, C-C)             | trader destination ATA                | **E5**       | `AccountNotInitialized (3012)`                     |
+| `spl_memo` (all)                                       | none                                  | —            | —                                                  |
+| whole message (all)                                    | size ≤ 1232 bytes                     | **E12**      | `Transaction too large` (client-side)              |
+
+**The two failure modes that matter most, and why E10 is a prerequisite rather than a per-quote
+nicety:** a missing MM ATA and an under-funded MM ATA both fail _inside_ the atomic transaction,
+after the trader has signed. The transaction reverts, so no funds are lost — but the trader's
+signature was spent on a settlement that could never have succeeded, and the failure looks like a
+network error rather than a rejected counterparty. Checking E10 before the plan is built converts a
+mysterious revert into a typed `MM_INVENTORY_UNVERIFIED` rejection attributable to a named MM.
+
+**What is still not covered, and is recorded as open rather than assumed:** E10 is a _point-in-time
+existence and balance check_, not a reservation. Two RFQs can both pass it against the same MM
+balance and only one can settle (`TECHNICAL_DEBT.md` TD-14, `25_OPEN_QUESTIONS.md` P2-Q10). E12 is
+asserted as a gate but no byte-accurate size model exists yet (OQ-5). Neither is claimed as solved.
 
 ---
 
@@ -222,6 +340,97 @@ out(x)        = floor(x × price_num / price_den)        // integer, floor, ≤ 
 
 This is an **explicit, signed authorisation** to fill any size in the range — not an inference from
 a point quote. The MM has committed to the rate, including its fee.
+
+### 4.3.1 R4-09 — the contract is now enforced, not merely described
+
+Revision 3 wrote the two predicates above and stopped there. **Nothing in the database or the API
+enforced them**, so:
+
+- an `ALL_OR_NOTHING` quote with `min_fill_in_raw < max_in_raw` was storable, and any prorated fill
+  then satisfied a naive interval check;
+- a `PARTIAL_LINEAR` quote's `out_amount_raw` was unrelated to its own `price_num/price_den`, so the
+  "quoted point" and the "signed rate" could disagree by any amount;
+- a selected quote's terms could be rewritten in place, so the price the trader saw was not the price
+  that would be filled.
+
+All three are now refused at the schema level (`13_DATABASE_DESIGN.md` §2.8):
+
+| Rule                                                          | Enforcement                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `ALL_OR_NOTHING` authorises exactly one size                  | `CHECK (fill_mode <> 'ALL_OR_NOTHING' OR (in_amount_raw = max_in_raw AND min_fill_in_raw = max_in_raw))`                  |
+| `PARTIAL_LINEAR`'s quoted point equals its own signed rate    | `CHECK (fill_mode <> 'PARTIAL_LINEAR' OR out_amount_raw = floor(in_amount_raw::numeric * price_num / price_den)::bigint)` |
+| The quoted input lies in the authorised interval              | `CHECK (in_amount_raw BETWEEN min_fill_in_raw AND max_in_raw)`                                                            |
+| Signed terms are frozen from `VALID` onwards                  | `quotes_terms_immutable` `BEFORE UPDATE` trigger                                                                          |
+| Only a `SELECTED` quote may be bound by a leg or an execution | `routing_leg_quote_selected` / `executions_quote_selected` `BEFORE INSERT` triggers                                       |
+| A leg's quote belongs to the decision's RFQ and MM            | composite FK `(quote_id, rfq_id, mm_id) → quotes (id, rfq_id, mm_id)`                                                     |
+
+### 4.3.2 Exact integer arithmetic specification
+
+Every quantity below is an **integer**; there is no floating point anywhere in the fill path.
+
+```
+Inputs (all unsigned integers, base units, 6 dp):
+  N            = intent amount_raw
+  x            = proposed MM leg input            (0 < x ≤ N)
+  p_num, p_den = signed rate numerator/denominator (p_den > 0, p_num > 0)
+  lo, hi       = min_fill_in_raw, max_in_raw
+
+ALL_OR_NOTHING:
+  authorised  ⟺ x = hi = lo
+  out         = out_amount_raw                    -- the signed point, used verbatim
+  if out ≠ floor(x * p_num / p_den) is NOT checked: this mode carries no rate.
+
+PARTIAL_LINEAR:
+  authorised  ⟺ lo ≤ x ≤ hi
+  out         = floor(x * p_num / p_den)          -- exact rational, floor
+  fee         = 0 for an MM leg; MM fees are already inside p_num/p_den
+
+AMM leg (residual N - x):
+  amm_out     = quote_primitive(N - x)            -- OQ-1: not implemented
+  amm_fee     = floor(amm_in  * 200 / 10000)      -- USDC-in
+              | floor(amm_out * 200 / 10000)      -- USDC-out (fee taken off output)
+  amm_min_out = max(ceil(E_amm * (10000 - slippage_bps) / 10000), min_out_raw - out)
+```
+
+**Overflow.** `x * p_num` is computed as `numeric` (arbitrary precision) and only the **final floor
+result** is cast back to `bigint`. A `bigint * bigint` product would silently overflow for large
+`price_num`; the cast-after-division form cannot. This is why the `CHECK` above reads
+`floor(in_amount_raw::numeric * price_num / price_den)::bigint` rather than a plain integer multiply.
+
+**Rounding direction is always toward the MM.** Flooring the trader's output means the MM never has
+to deliver more than it signed. The trader can lose at most `p_den - 1` base units of value per leg —
+less than one base unit — and that bound is asserted by the boundary vectors below.
+
+### 4.3.3 Boundary and rounding vectors (normative)
+
+These are the vectors the validator executes; any implementation must reproduce them.
+
+| `in_amount_raw` | `price_num` | `price_den` | expected `out_amount_raw` | Rule under test                                                                          |
+| --------------- | ----------- | ----------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+| 1000            | 96          | 100         | 960                       | exact division, no rounding                                                              |
+| 3               | 1           | 3           | 1                         | exact: 3/3 = 1                                                                           |
+| 4               | 1           | 3           | 1                         | **floor**, not 1.333 → 2 (ceiling is invalid)                                            |
+| 1               | 1           | 3           | 0                         | floors to zero → the quote is unfillable at this size; the router must reject, not clamp |
+| 999             | 1           | 1           | 999                       | rate 1:1                                                                                 |
+| 10              | 10000       | 10000       | 10                        | rate 1:1 expressed as a fraction                                                         |
+| 1000000         | 99          | 100         | 990000                    | the 1 % improvement case used in §5                                                      |
+
+**Negative controls** (each must be rejected by the schema, and N-26/N-27 prove they are):
+`in=4, out=2, num=1, den=3`; `in=1000, out=961, num=96, den=100`;
+`fill_mode='ALL_OR_NOTHING', in=900, max_in=1000`;
+`fill_mode='ALL_OR_NOTHING', in=1000, max_in=1000, min_fill_in=500`.
+
+### 4.3.4 Immutability of the selected terms
+
+Once a quote reaches `VALID`, its signed terms are frozen. The mutable set is exactly
+`{state, superseded_by, rejection_code, verified_at}`. A revision is therefore an **insert** that
+supersedes the prior row, never an in-place edit — which is what makes "which terms did we actually
+select?" answerable from the database alone, and what makes `quotes.superseded_by` a real audit link
+rather than a convenience.
+
+**A superseded revision can never be selected afterwards.** Two independent mechanisms: the
+`quotes_state_guard` transition table has no edge out of `SUPERSEDED`, and both
+`routing_leg_quote_selected` and `executions_quote_selected` require `state = 'SELECTED'`.
 
 ### 4.4 Router obligations
 
@@ -395,18 +604,22 @@ so a market that cannot be priced or cannot execute is refused before the router
 These are the R3-05 / R3-06 additions; the canonical prerequisite list is
 `13_DATABASE_DESIGN.md` §2.7.2.
 
-| Rule                                                    | Reason code                   | Notes                                         |
-| ------------------------------------------------------- | ----------------------------- | --------------------------------------------- |
-| A baseline exists (`baseline_state = 'AVAILABLE'`)      | `AMM_BASELINE_REQUIRED`       | C1. **`PENDING`/`UNAVAILABLE` also map here** |
-| The baseline is not stale                               | `BASELINE_STALE`              | `baseline_state = 'STALE'`; re-quote          |
-| E1: market exists, unresolved, `end_ts` far enough away | `MARKET_NOT_EXECUTABLE`       |                                               |
-| E2: `l_zero > 0` and reserves non-zero                  | `AMM_INSUFFICIENT_LIQUIDITY`  |                                               |
-| E3: `dao_usdc` ATA exists on-chain                      | `MARKET_DAO_ATA_MISSING`      |                                               |
-| E4: `creator_usdc` ATA exists on-chain                  | `MARKET_CREATOR_ATA_MISSING`  | F-15                                          |
-| E5: trader can create both YES and NO ATAs              | `INSUFFICIENT_TRADER_BALANCE` |                                               |
-| E6: a market-state snapshot exists                      | `MARKET_STATE_UNAVAILABLE`    |                                               |
-| **E7: an exact quote primitive exists**                 | `AMM_BASELINE_REQUIRED`       | **fails today (OQ-1)**                        |
-| E8: program-data hash matches                           | `PROGRAM_HASH_MISMATCH`       |                                               |
+| Rule                                                                  | Reason code                   | Notes                                         |
+| --------------------------------------------------------------------- | ----------------------------- | --------------------------------------------- |
+| A baseline exists (`baseline_state = 'AVAILABLE'`)                    | `AMM_BASELINE_REQUIRED`       | C1. **`PENDING`/`UNAVAILABLE` also map here** |
+| The baseline is not stale                                             | `BASELINE_STALE`              | `baseline_state = 'STALE'`; re-quote          |
+| E1: market exists, unresolved, `end_ts` far enough away               | `MARKET_NOT_EXECUTABLE`       |                                               |
+| E2: `l_zero > 0` and reserves non-zero                                | `AMM_INSUFFICIENT_LIQUIDITY`  |                                               |
+| E3: `dao_usdc` ATA exists on-chain                                    | `MARKET_DAO_ATA_MISSING`      |                                               |
+| E4: `creator_usdc` ATA exists on-chain (unless trader is the creator) | `MARKET_CREATOR_ATA_MISSING`  | F-15; see §2.1 R4-08                          |
+| E5: trader can pay for **only the ATAs actually missing**             | `INSUFFICIENT_TRADER_BALANCE` | 3 ATAs max, 2,039,280 lamports each (§2.1)    |
+| E6: a market-state snapshot exists                                    | `MARKET_STATE_UNAVAILABLE`    |                                               |
+| **E7: an exact quote primitive exists**                               | `AMM_BASELINE_REQUIRED`       | **fails today (OQ-1)**                        |
+| E8: program-data hash matches                                         | `PROGRAM_HASH_MISMATCH`       |                                               |
+| E9: market/vault/mint accounts readable                               | `MARKET_NOT_EXECUTABLE`       | R4-08                                         |
+| E10: MM ATAs exist **and** hold the required balance                  | `MM_INVENTORY_UNVERIFIED`     | R4-08; existence ≠ inventory                  |
+| E11: fee payer covers tx fee + priority fee                           | `INSUFFICIENT_TRADER_BALANCE` | R4-08                                         |
+| E12: composed message fits 1232 bytes                                 | `ATOMICITY_UNSUPPORTED`       | R4-08; OQ-5                                   |
 
 **Per-quote rules**, applied to each candidate once the market-level gates pass:
 

@@ -48,9 +48,9 @@ const cases = [];
 // 1. Remove the partial unique index that prevents a second unresolved execution.
 //    This is the exact defect the review found in UNIQUE(quote_id).
 cases.push(
-  withMutation("drop executions_one_unresolved_per_intent", (s) =>
+  withMutation("drop executions_one_blocking_per_intent", (s) =>
     s.replace(
-      /CREATE UNIQUE INDEX executions_one_unresolved_per_intent[\s\S]*?;\n/,
+      /CREATE UNIQUE INDEX executions_one_blocking_per_intent[\s\S]*?;\n/,
       "-- removed by negative control\n",
     ),
   ),
@@ -252,6 +252,189 @@ cases.push(
       "CREATE UNIQUE INDEX quotes_one_pending_per_mm_rfq",
       "CREATE UNIQUE INDEX quotes_one_pending_per_mm_rfq_renamed",
     ),
+  ),
+);
+
+// --- Revision 4 controls (R4-01 … R4-09) -------------------------------------
+
+// N-16. THE R4-03 CONTROL: drop the single blocking index. A `CONFIRMED` execution
+//       then no longer blocks a new `BUILDING` row via the index, and the
+//       "no new BUILDING after CONFIRMED" assertion must fail.
+cases.push(
+  withMutation("N-16 drop executions_one_blocking_per_intent", (s) =>
+    s.replace(
+      /CREATE UNIQUE INDEX executions_one_blocking_per_intent[\s\S]*?;\n/,
+      "-- removed by negative control\n",
+    ),
+  ),
+);
+
+// N-17. Drop the insert-time blocking trigger while KEEPING the index. The index
+//       cannot see a `FAILED` row inserted after `CONFIRMED` (FAILED is outside the
+//       indexed set), so only this control proves the trigger is load-bearing
+//       independently of the index.
+cases.push(
+  withMutation("N-17 drop executions_block_after_success trigger", (s) =>
+    s.replace(
+      /CREATE TRIGGER executions_block_after_success\n {2}BEFORE INSERT ON executions\n {2}FOR EACH ROW EXECUTE FUNCTION executions_block_after_success\(\);\n/,
+      "-- removed by negative control\n",
+    ),
+  ),
+);
+
+// N-18. THE R4-01 CONTROL: restore revision 3's unconditional R8 delete. R8 then
+//       destroys (or fails on) the RFQ a receipt is verified against.
+cases.push(
+  withMutation("N-18 restore unconditional R8 delete", (s) =>
+    s.replace(
+      /DELETE FROM rfq_sessions s\n WHERE s\.opened_at < now\(\) - interval '1 year'\n {3}AND NOT EXISTS \(SELECT 1 FROM routing_decisions d WHERE d\.rfq_id = s\.id\)\n {3}AND NOT EXISTS \(SELECT 1 FROM routing_decision_legs l WHERE l\.rfq_id = s\.id\)\n {3}AND NOT EXISTS \(SELECT 1 FROM executions e\n {21}JOIN routing_decisions d2 ON d2\.id = e\.routing_decision_id\n {20}WHERE d2\.rfq_id = s\.id\);/,
+      "DELETE FROM rfq_sessions s WHERE s.opened_at < now() - interval '1 year';",
+    ),
+  ),
+);
+
+// N-19. Remove the archive-before-delete INSERT. The delete then has nothing to
+//       find, so the aged events survive — and the "archived then deleted"
+//       assertion must fail. This is the control that makes "archive first" a
+//       tested ordering rather than a comment.
+cases.push(
+  withMutation("N-19 drop the domain_events archive INSERT", (s) =>
+    s.replace(
+      /INSERT INTO domain_events_archive \(id, type, aggregate, aggregate_id, payload, created_at\)\nSELECT id, type, aggregate, aggregate_id, payload, created_at\n {2}FROM domain_events\n WHERE created_at < now\(\) - interval '1 year'\nON CONFLICT \(id\) DO NOTHING;\n/,
+      "-- removed by negative control\n",
+    ),
+  ),
+);
+
+// N-20. Remove the per-row archive-existence guard from the R9 delete. Deletion
+//       then outruns archival: an aged unarchived event is destroyed, which is the
+//       exact failure R4-04 asked to be made impossible.
+cases.push(
+  withMutation("N-20 drop the R9 archive-existence delete guard", (s) =>
+    s.replace(
+      /DELETE FROM domain_events e\n WHERE e\.created_at < now\(\) - interval '1 year'\n {3}AND EXISTS \(SELECT 1 FROM domain_events_archive a WHERE a\.id = e\.id\);/,
+      "DELETE FROM domain_events e WHERE e.created_at < now() - interval '1 year';",
+    ),
+  ),
+);
+
+// N-21. Drop the execution -> decision same-intent composite FK. An execution can
+//       then settle a decision belonging to a different intent (R4-05).
+cases.push(
+  withMutation("N-21 drop the executions same-intent composite FK", (s) =>
+    s.replace(
+      / {2}-- R4-05: the decision must belong to the same intent as this execution\.\n {2}FOREIGN KEY \(routing_decision_id, intent_id\)\n {4}REFERENCES routing_decisions \(id, intent_id\),\n/,
+      "",
+    ),
+  ),
+);
+
+// N-22. Drop the decision -> RFQ same-intent composite FK. A decision can then name
+//       any RFQ, so the quote set it was computed over is unprovable (R4-05).
+cases.push(
+  withMutation("N-22 drop the routing_decisions -> rfq_sessions composite FK", (s) =>
+    s.replace(
+      / {2}FOREIGN KEY \(rfq_id, intent_id\)\n {4}REFERENCES rfq_sessions \(id, intent_id\),\n/,
+      "",
+    ),
+  ),
+);
+
+// N-23. Weaken the leg -> quote composite FK to quote_id alone. A leg can then
+//       reference a quote from a different RFQ, so "this leg used this quote"
+//       stops being provable (R4-05). The FK is weakened rather than removed so the
+//       mutant still parses: a control that fails on a syntax error proves nothing.
+cases.push(
+  withMutation("N-23 weaken the leg -> quote composite FK", (s) =>
+    s.replace(
+      / {2}FOREIGN KEY \(quote_id, rfq_id, mm_id\)\n {4}REFERENCES quotes \(id, rfq_id, mm_id\)\n/,
+      "  FOREIGN KEY (quote_id) REFERENCES quotes (id)\n",
+    ),
+  ),
+);
+
+// N-24. Drop the SELECTED-quote requirement on legs. A superseded quote can then be
+//       bound by a leg, which is a price the trader was never quoted (R4-05/R4-09).
+cases.push(
+  withMutation("N-24 drop the routing_leg_quote_selected trigger", (s) =>
+    s.replace(
+      /CREATE TRIGGER routing_leg_quote_selected\n {2}BEFORE INSERT ON routing_decision_legs\n {2}FOR EACH ROW EXECUTE FUNCTION routing_leg_requires_selected_quote\(\);\n/,
+      "-- removed by negative control\n",
+    ),
+  ),
+);
+
+// N-25. Drop the execution identity immutability trigger. An execution can then be
+//       rebound to a different quote after the fact (R4-05).
+cases.push(
+  withMutation("N-25 drop executions_identity_immutable trigger", (s) =>
+    s.replace(
+      /CREATE TRIGGER executions_identity_immutable\n {2}BEFORE UPDATE ON executions\n {2}FOR EACH ROW EXECUTE FUNCTION executions_identity_immutable\(\);\n/,
+      "-- removed by negative control\n",
+    ),
+  ),
+);
+
+// N-26. Drop the ALL_OR_NOTHING exact-size CHECK. A quote signed as all-or-nothing
+//       can then authorise a partial fill — the R4-09 defect verbatim.
+cases.push(
+  withMutation("N-26 drop the ALL_OR_NOTHING exact-size CHECK", (s) =>
+    s.replace(
+      / {2}CHECK \(fill_mode <> 'ALL_OR_NOTHING'\n {9}OR \(in_amount_raw = max_in_raw AND min_fill_in_raw = max_in_raw\)\),\n/,
+      "",
+    ),
+  ),
+);
+
+// N-27. Drop the PARTIAL_LINEAR rational-output CHECK. The quoted output is then
+//       unrelated to the signed rate, so any prorated fill passes (R4-09).
+cases.push(
+  withMutation("N-27 drop the PARTIAL_LINEAR rational-output CHECK", (s) =>
+    s.replace(
+      / {2}CHECK \(fill_mode <> 'PARTIAL_LINEAR'\n {9}OR out_amount_raw =\n {12}floor\(in_amount_raw::numeric \* price_num \/ price_den\)::bigint\),\n/,
+      "",
+    ),
+  ),
+);
+
+// N-28. Drop the quote terms immutability trigger. A SELECTED quote's signed price
+//       can then be rewritten in place (R4-09).
+cases.push(
+  withMutation("N-28 drop quotes_terms_immutable trigger", (s) =>
+    s.replace(
+      /CREATE TRIGGER quotes_terms_immutable\n {2}BEFORE UPDATE ON quotes\n {2}FOR EACH ROW EXECUTE FUNCTION quotes_terms_immutable\(\);\n/,
+      "-- removed by negative control\n",
+    ),
+  ),
+);
+
+// N-29. Drop the commitment shape CHECKs that bind public_terms to the columns.
+//       The retained preimage then need not match the retained digests, so
+//       post-retention verification becomes unprovable (R4-02).
+cases.push(
+  withMutation("N-29 drop the intent_commitments public_terms binding CHECKs", (s) =>
+    s
+      .replace(
+        / {2}CHECK \(public_terms \? 'domain' AND public_terms \? 'intent_id'\n {9}AND public_terms \? 'market_id' AND public_terms \? 'outcome'\n {9}AND public_terms \? 'side' AND public_terms \? 'expires_at'\n {9}AND public_terms \? 'amount_commitment'\n {9}AND public_terms \? 'mm_allowlist_hash'\),\n/,
+        "",
+      )
+      .replace(/ {2}CHECK \(public_terms->>'amount_commitment' = amount_commitment\),\n/, ""),
+  ),
+);
+
+// N-30. Drop the archive append-only triggers. Cold storage then becomes mutable,
+//       so "archived" stops meaning "retained" (R4-04).
+cases.push(
+  withMutation("N-30 drop the archive append-only triggers", (s) =>
+    s
+      .replace(
+        /CREATE TRIGGER domain_events_archive_append_only\n {2}BEFORE UPDATE OR DELETE ON domain_events_archive\n {2}FOR EACH ROW EXECUTE FUNCTION reject_mutation\(\);\n/,
+        "",
+      )
+      .replace(
+        /CREATE TRIGGER audit_events_archive_append_only\n {2}BEFORE UPDATE OR DELETE ON audit_events_archive\n {2}FOR EACH ROW EXECUTE FUNCTION reject_mutation\(\);\n/,
+        "",
+      ),
   ),
 );
 

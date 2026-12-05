@@ -14,6 +14,7 @@
  * mutated COPY without ever touching the tracked document.
  */
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 
 const DOC = process.argv[2] ?? "docs/13_DATABASE_DESIGN.md";
@@ -201,6 +202,64 @@ async function runAssertions() {
   // A syntactically valid base58-shaped wallet (44 chars) so the length CHECK passes.
   const W1 = "7xBof5ADwU75DQU9MarHyRi4WEJ74on13SRUbNCM5ce";
 
+  // R4-02: `intent_commitments` now carries the complete public preimage. These
+  // helpers keep the fixtures honest: the shape CHECKs require the duplicated
+  // fields to agree, so a typo in one copy fails the insert rather than silently
+  // creating an unverifiable row.
+  function publicTerms(intentId, amountCommitment, mmHash) {
+    return JSON.stringify({
+      domain: "shroudx.intent.commitment.v1",
+      intent_id: intentId,
+      market_id: "1",
+      outcome: "yes",
+      side: "buy",
+      expires_at: "2027-01-01T00:00:00Z",
+      amount_commitment: amountCommitment,
+      mm_allowlist_hash: mmHash,
+    });
+  }
+
+  /** A full `intent_commitments` tuple: (intent_id, salt, digest, json, amount, mm). */
+  function commitmentRow(intentId, saltHex, digest, amountCommitment, mmHash) {
+    const json = publicTerms(intentId, amountCommitment, mmHash).replace(/'/g, "''");
+    return `('${intentId}', decode('${saltHex}','hex'), '${digest}', '${json}'::jsonb, '${amountCommitment}', '${mmHash}')`;
+  }
+
+  // R4-02: the canonical preimage, implemented exactly as 08_PRIVACY_MODEL.md §4.3
+  // specifies. It is rebuilt from the FIELDS, never from JSON.stringify(object):
+  // Postgres jsonb reorders keys, so serialisation order must be a property of the
+  // spec, not of whatever object happened to be in memory.
+  const TERM_KEYS = [
+    "domain",
+    "intent_id",
+    "market_id",
+    "outcome",
+    "side",
+    "expires_at",
+    "amount_commitment",
+    "mm_allowlist_hash",
+  ];
+
+  function canonicalTerms(obj) {
+    return (
+      "{" +
+      TERM_KEYS.map((k) => `${JSON.stringify(k)}:${JSON.stringify(String(obj[k]))}`).join(",") +
+      "}"
+    );
+  }
+
+  function recomputeCommitment(termsOrJson, saltHex) {
+    const terms = typeof termsOrJson === "string" ? JSON.parse(termsOrJson) : termsOrJson;
+    const preimage = Buffer.concat([
+      Buffer.from("shroudx.intent.commitment.v1", "utf8"),
+      Buffer.from([0]),
+      Buffer.from(saltHex, "hex"),
+      Buffer.from([0]),
+      Buffer.from(canonicalTerms(terms), "utf8"),
+    ]);
+    return createHash("sha256").update(preimage).digest("hex");
+  }
+
   await db.exec(`
   INSERT INTO users (id, role) VALUES ('${U1}','trader'), ('${U2}','operator');
   INSERT INTO markets (market_id, pda, name, authority, yes_mint, no_mint, vault, end_ts,
@@ -226,11 +285,12 @@ async function runAssertions() {
          ('${I3}','\\x00'::bytea, decode(repeat('00',24),'hex'), 1),
          ('${I4}','\\x00'::bytea, decode(repeat('00',24),'hex'), 1);
 
-  INSERT INTO intent_commitments (intent_id, commitment_salt, commitment)
-  VALUES ('${I1}', decode(repeat('ab',32),'hex'), repeat('1', 64)),
-         ('${I2}', decode(repeat('cd',32),'hex'), repeat('2', 64)),
-         ('${I3}', decode(repeat('ef',32),'hex'), repeat('3', 64)),
-         ('${I4}', decode(repeat('12',32),'hex'), repeat('4', 64));
+  INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                  public_terms, amount_commitment, mm_allowlist_hash)
+  VALUES ${commitmentRow(I1, "ab".repeat(32), "1".repeat(64), "a".repeat(64), "b".repeat(64))},
+         ${commitmentRow(I2, "cd".repeat(32), "2".repeat(64), "c".repeat(64), "d".repeat(64))},
+         ${commitmentRow(I3, "ef".repeat(32), "3".repeat(64), "e".repeat(64), "f".repeat(64))},
+         ${commitmentRow(I4, "12".repeat(32), "4".repeat(64), "1".repeat(64), "2".repeat(64))};
 
   INSERT INTO market_makers (id, display_name, signing_pubkey, status)
   VALUES ('${M1}','mm1','pk1','ACTIVE');
@@ -273,14 +333,30 @@ async function runAssertions() {
            now() + interval '30 seconds');`,
   );
 
+  // R4-05: a routing decision now names the RFQ it was computed for, so every
+  // intent used by a decision needs one. I2 and I3 had no RFQ until now; creating
+  // them here (after the negative baseline cases above) keeps those cases failing
+  // for the CHECK they target, not for a duplicate `intent_id`.
+  const R2 = "00000000-0000-0000-0000-0000000000b2";
+  const R3 = "00000000-0000-0000-0000-0000000000b3";
+  await db.exec(`
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, closes_at)
+  VALUES ('${R2}','${I2}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() + interval '30 seconds'),
+         ('${R3}','${I3}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() + interval '30 seconds');
+  `);
+
   // 1. Baseline is mandatory for a ROUTE (C1): a routing decision cannot exist
   //    without a baseline value, unlike an RFQ which may legitimately not have one yet.
   await expectReject(
     "routing decision with NULL amm_baseline_out_raw (C1)",
-    `INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                   objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                   improvement_bps, config_snapshot)
-   VALUES ('00000000-0000-0000-0000-0000000000d0','${I2}',1,'[]'::jsonb,'{}'::jsonb,
+   VALUES ('00000000-0000-0000-0000-0000000000d0','${I2}','${R2}',1,'[]'::jsonb,'{}'::jsonb,
            1000,NULL,0,0,'{}'::jsonb);`,
   );
 
@@ -298,15 +374,16 @@ async function runAssertions() {
   await expectAccept(
     "quote v1 for (rfq, mm)",
     `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
-                       fill_mode, max_in_raw, expires_at, nonce, signature, state, verified_at)
-   VALUES ('${Q1}','${R1}','${M1}',1,'usdcToYes',1000,960,'ALL_OR_NOTHING',1000,
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature,
+                       state, verified_at)
+   VALUES ('${Q1}','${R1}','${M1}',1,'usdcToYes',1000,960,'ALL_OR_NOTHING',1000,1000,
            now() + interval '20 seconds','n1','s1','VALID', now());`,
   );
   await expectAccept(
     "quote v2 arrives while v1 is still VALID — versioning replaces UNIQUE(rfq_id, mm_id)",
     `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
-                       fill_mode, max_in_raw, expires_at, nonce, signature, state)
-   VALUES ('${Q2}','${R1}','${M1}',2,'usdcToYes',1000,970,'ALL_OR_NOTHING',1000,
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature, state)
+   VALUES ('${Q2}','${R1}','${M1}',2,'usdcToYes',1000,970,'ALL_OR_NOTHING',1000,1000,
            now() + interval '20 seconds','n2','s2','RECEIVED');`,
   );
   // Promoting v2 supersedes v1 — the transition the state machine must permit.
@@ -325,14 +402,17 @@ async function runAssertions() {
   await expectAccept(
     "v3 arrives RECEIVED while v2 is VALID",
     `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
-                       fill_mode, max_in_raw, expires_at, nonce, signature, state)
-   VALUES ('${Q3}','${R1}','${M1}',3,'usdcToYes',1000,975,'ALL_OR_NOTHING',1000,
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature, state)
+   VALUES ('${Q3}','${R1}','${M1}',3,'usdcToYes',1000,975,'ALL_OR_NOTHING',1000,1000,
            now() + interval '20 seconds','n3','s3','RECEIVED');`,
   );
   await expectAccept(
     "v2 superseded by v3, then v3 promoted",
     `UPDATE quotes SET state='SUPERSEDED', superseded_by='${Q3}' WHERE id='${Q2}';
-   UPDATE quotes SET state='VALID', verified_at=now() WHERE id='${Q3}';`,
+   UPDATE quotes SET state='VALID', verified_at=now() WHERE id='${Q3}';
+   -- R4-05/R4-09: the router SELECTS one quote. Only a SELECTED quote may be
+   -- bound by a decision leg or an execution, so the fixture selects v3.
+   UPDATE quotes SET state='SELECTED' WHERE id='${Q3}';`,
     { table: "quotes", id: Q2 },
   );
 
@@ -342,19 +422,20 @@ async function runAssertions() {
   await expectReject(
     "duplicate (rfq, mm, version)",
     `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
-                       fill_mode, max_in_raw, expires_at, nonce, signature, state,
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature, state,
                        rejection_code)
    VALUES ('00000000-0000-0000-0000-0000000000cf','${R1}','${M1}',3,'usdcToYes',1000,976,
-           'ALL_OR_NOTHING',1000, now() + interval '20 seconds','ncf','scf','REJECTED','DUP');`,
+           'ALL_OR_NOTHING',1000,1000, now() + interval '20 seconds','ncf','scf','REJECTED','DUP');`,
   );
 
   // 5. Two simultaneously-active quotes for the same (rfq, mm) must be impossible.
   await expectReject(
     "second ACTIVE quote for same (rfq, mm)",
     `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
-                       fill_mode, max_in_raw, expires_at, nonce, signature, state, verified_at)
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature,
+                       state, verified_at)
    VALUES ('00000000-0000-0000-0000-0000000000ce','${R1}','${M1}',4,'usdcToYes',1000,980,
-           'ALL_OR_NOTHING',1000, now() + interval '20 seconds','nce','sce','VALID', now());`,
+           'ALL_OR_NOTHING',1000,1000, now() + interval '20 seconds','nce','sce','VALID', now());`,
   );
 
   // 6. SUPERSEDED requires superseded_by. Use Q1 (superseded, still exists) — a
@@ -378,10 +459,10 @@ async function runAssertions() {
   await expectReject(
     "ALL_OR_NOTHING carrying price terms",
     `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
-                       fill_mode, max_in_raw, price_num, price_den, expires_at, nonce,
-                       signature, state)
+                       fill_mode, max_in_raw, min_fill_in_raw, price_num, price_den, expires_at,
+                       nonce, signature, state)
    VALUES ('00000000-0000-0000-0000-0000000000c8','${R1}','${M1}',5,'usdcToYes',1000,960,
-           'ALL_OR_NOTHING',1000, 96, 100, now() + interval '20 seconds','n8','s8','RECEIVED');`,
+           'ALL_OR_NOTHING',1000, 1000, 96, 100, now() + interval '20 seconds','n8','s8','RECEIVED');`,
   );
 
   // 9. min_fill > max_in must be rejected.
@@ -405,29 +486,29 @@ async function runAssertions() {
   // 11. Routing decisions: append-only attempts. Two attempts for one intent must coexist.
   await expectAccept(
     "routing decision attempt 1",
-    `INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                   objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                   improvement_bps, config_snapshot)
-   VALUES ('${D1}','${I1}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);`,
+   VALUES ('${D1}','${I1}','${R1}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);`,
   );
   // Re-route: attempt 1 goes stale and is superseded, then attempt 2 is appended.
   await expectAccept(
     "routing decision attempt 2 appended after attempt 1 is superseded",
     `UPDATE routing_decisions SET superseded_at=now() WHERE id='${D1}';
-   INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+   INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                   objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                   improvement_bps, config_snapshot)
-   VALUES ('${D2}','${I1}',2,'[]'::jsonb,'{}'::jsonb,1050,1000,50,500,'{}'::jsonb);`,
+   VALUES ('${D2}','${I1}','${R1}',2,'[]'::jsonb,'{}'::jsonb,1050,1000,50,500,'{}'::jsonb);`,
     { table: "routing_decisions", id: D1 },
   );
 
   // 12. A second *live* decision for the same intent must be impossible.
   await expectReject(
     "second live routing decision for same intent",
-    `INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                   objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                   improvement_bps, config_snapshot)
-   VALUES ('00000000-0000-0000-0000-0000000000d9','${I1}',3,'[]'::jsonb,'{}'::jsonb,
+   VALUES ('00000000-0000-0000-0000-0000000000d9','${I1}','${R1}',3,'[]'::jsonb,'{}'::jsonb,
            1000,1000,0,0,'{}'::jsonb);`,
   );
 
@@ -435,20 +516,20 @@ async function runAssertions() {
   //     only possible violation is UNIQUE(intent_id, attempt).
   await expectReject(
     "duplicate (intent_id, attempt)",
-    `INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                   objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                   improvement_bps, config_snapshot, superseded_at)
-   VALUES ('00000000-0000-0000-0000-0000000000d8','${I1}',2,'[]'::jsonb,'{}'::jsonb,
+   VALUES ('00000000-0000-0000-0000-0000000000d8','${I1}','${R1}',2,'[]'::jsonb,'{}'::jsonb,
            1000,1000,0,0,'{}'::jsonb, now());`,
   );
 
   // 14. improvement_raw must be internally consistent.
   await expectReject(
     "routing decision with inconsistent improvement_raw",
-    `INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                   objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                   improvement_bps, config_snapshot, superseded_at)
-   VALUES ('00000000-0000-0000-0000-0000000000d7','${I1}',4,'[]'::jsonb,'{}'::jsonb,
+   VALUES ('00000000-0000-0000-0000-0000000000d7','${I1}','${R1}',4,'[]'::jsonb,'{}'::jsonb,
            1050,1000,9999,500,'{}'::jsonb, now());`,
   );
 
@@ -456,26 +537,30 @@ async function runAssertions() {
   await expectAccept(
     "decision leg: amm",
     `INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                      intent_id, rfq_id, mm_id,
                                       in_amount_raw, out_amount_raw)
-   VALUES ('${D2}',0,'amm',NULL,500,520);`,
+   VALUES ('${D2}',0,'amm',NULL,'${I1}','${R1}',NULL,500,520);`,
   );
   await expectReject(
     "second amm leg on the same decision",
     `INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                      intent_id, rfq_id, mm_id,
                                       in_amount_raw, out_amount_raw)
-   VALUES ('${D2}',1,'amm',NULL,500,520);`,
+   VALUES ('${D2}',1,'amm',NULL,'${I1}','${R1}',NULL,500,520);`,
   );
   await expectReject(
     "mm leg without a quote_id",
     `INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                      intent_id, rfq_id, mm_id,
                                       in_amount_raw, out_amount_raw)
-   VALUES ('${D2}',2,'mm',NULL,500,520);`,
+   VALUES ('${D2}',2,'mm',NULL,'${I1}','${R1}','${M1}',500,520);`,
   );
   await expectAccept(
     "decision leg: mm bound to an exact quote_id",
     `INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                      intent_id, rfq_id, mm_id,
                                       in_amount_raw, out_amount_raw)
-   VALUES ('${D2}',1,'mm','${Q1}',500,530);`,
+   VALUES ('${D2}',1,'mm','${Q3}','${I1}','${R1}','${M1}',500,530);`,
   );
 
   // 16. Executions: the UNIQUE(quote_id) failure mode. Two AMM-only executions
@@ -483,15 +568,15 @@ async function runAssertions() {
   //     I2 gets its own decision so the rejection is the partial unique index,
   //     not a missing FK.
   await db.exec(`
-  INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                  objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                  improvement_bps, config_snapshot)
-  VALUES ('00000000-0000-0000-0000-0000000000d3','${I2}',1,'[]'::jsonb,'{}'::jsonb,
+  VALUES ('00000000-0000-0000-0000-0000000000d3','${I2}','${R2}',1,'[]'::jsonb,'{}'::jsonb,
           1000,1000,0,0,'{}'::jsonb);
-  INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                  objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                  improvement_bps, config_snapshot)
-  VALUES ('00000000-0000-0000-0000-0000000000d4','${I3}',1,'[]'::jsonb,'{}'::jsonb,
+  VALUES ('00000000-0000-0000-0000-0000000000d4','${I3}','${R3}',1,'[]'::jsonb,'{}'::jsonb,
           1000,1000,0,0,'{}'::jsonb);
 `);
   const D3 = "00000000-0000-0000-0000-0000000000d3";
@@ -724,8 +809,25 @@ async function runAssertions() {
   //     and prove the commitment salt survives while the ciphertext is destroyed.
   //     Testing a hand-written DELETE here would prove nothing about the shipped job.
   const I7 = "00000000-0000-0000-0000-000000000017";
+  const R7 = "00000000-0000-0000-0000-0000000000ba";
+  const Q7 = "00000000-0000-0000-0000-0000000000ca";
   const D7 = "00000000-0000-0000-0000-0000000000d7";
   const E7 = "00000000-0000-0000-0000-0000000000e7";
+
+  // R4-01: an aged RFQ that IS referenced by a decision, a leg and an execution —
+  // R8 must retain it — and an aged RFQ that is NOT referenced, which R8 must prune.
+  const IU = "00000000-0000-0000-0000-000000000018";
+  const RU = "00000000-0000-0000-0000-0000000000bb";
+  const QU = "00000000-0000-0000-0000-0000000000cb";
+
+  // R4-02 golden vector. The same constants are published in 08_PRIVACY_MODEL.md
+  // §4.3; the assertion below fails if either copy drifts.
+  const GB9 = "00000000-0000-0000-0000-0000000000b9";
+  const G_SALT = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  const G_AMOUNT = "03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93";
+  const G_MM = "c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984";
+  const G_COMMITMENT = "d9218c851affbd345e981c5a7c8eca885f38e336ca9b330c14827c139db3d8f5";
+
   await db.exec(`
   INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
                        outcome, side, expires_at, state, terminal_at, created_at)
@@ -734,17 +836,76 @@ async function runAssertions() {
           now() - interval '200 days');
   INSERT INTO intent_secrets (intent_id, ciphertext, nonce, key_version)
   VALUES ('${I7}','\\x00'::bytea, decode(repeat('00',24),'hex'), 1);
-  INSERT INTO intent_commitments (intent_id, commitment_salt, commitment)
-  VALUES ('${I7}', decode(repeat('77',32),'hex'), repeat('7',64));
-  INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+  INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                  public_terms, amount_commitment, mm_allowlist_hash)
+  VALUES ${commitmentRow(I7, "77".repeat(32), "7".repeat(64), "7".repeat(64), "8".repeat(64))};
+
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, opened_at, closes_at)
+  VALUES ('${R7}','${I7}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() - interval '400 days', now() - interval '399 days');
+
+  INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                      fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature,
+                      state, verified_at, received_at)
+  VALUES ('${Q7}','${R7}','${M1}',1,'usdcToYes',1000,960,'ALL_OR_NOTHING',1000,1000,
+          now() - interval '400 days' + interval '20 seconds','n7','s7','SELECTED', now(),
+          now() - interval '400 days');
+
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                  objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                  improvement_bps, config_snapshot)
-  VALUES ('${D7}','${I7}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
+  VALUES ('${D7}','${I7}','${R7}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
+
+  INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                     intent_id, rfq_id, mm_id,
+                                     in_amount_raw, out_amount_raw)
+  VALUES ('${D7}',0,'mm','${Q7}','${I7}','${R7}','${M1}',500,480);
+
   INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
                           state, tx_state, plan_json, unsigned_tx_b64, terminal_at,
                           confirmed_at, tx_signature)
-  VALUES ('${E7}','${I7}','${D7}',NULL,'idem-7','CONFIRMED','BUILT','{"plan":1}'::jsonb,
+  VALUES ('${E7}','${I7}','${D7}','${Q7}','idem-7','CONFIRMED','BUILT','{"plan":1}'::jsonb,
           'tx7', now() - interval '100 days', now() - interval '100 days', 'sig-7');
+
+  -- R4-01 negative fixture: aged, never routed. R8 must delete it and its quote.
+  INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
+                       outcome, side, expires_at, state, terminal_at, created_at)
+  VALUES ('${IU}', repeat('8',64),'${U1}','${W1}','1','yes','buy',
+          now() - interval '200 days','FAILED', now() - interval '100 days',
+          now() - interval '200 days');
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, opened_at, closes_at)
+  VALUES ('${RU}','${IU}','CLOSED','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() - interval '400 days', now() - interval '399 days');
+  INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                      fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature,
+                      state, received_at)
+  VALUES ('${QU}','${RU}','${M1}',1,'usdcToYes',1000,960,'ALL_OR_NOTHING',1000,1000,
+          now() - interval '400 days' + interval '20 seconds','nu','su','RECEIVED',
+          now() - interval '400 days');
+
+  -- R4-02 golden vector, aged so the retention job purges the intents mirrors.
+  INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
+                       outcome, side, expires_at, state, terminal_at, created_at)
+  VALUES ('${GB9}', '${G_COMMITMENT}','${U1}','${W1}','1','yes','buy',
+          '2027-01-01T00:00:00Z','SETTLED', now() - interval '100 days',
+          now() - interval '200 days');
+  INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                  public_terms, amount_commitment, mm_allowlist_hash)
+  VALUES ${commitmentRow(GB9, G_SALT, G_COMMITMENT, G_AMOUNT, G_MM)};
+
+  -- R4-04 fixtures: aged events must be archived then deleted; a fresh one must survive.
+  INSERT INTO domain_events (id, type, aggregate, aggregate_id, payload, created_at)
+  VALUES (9001,'intent.settled','intent','${I7}','{"k":1}'::jsonb, now() - interval '400 days'),
+         (9002,'intent.failed','intent','${IU}','{"k":2}'::jsonb, now() - interval '400 days'),
+         (9003,'intent.settled','intent','${GB9}','{"k":3}'::jsonb, now());
+  INSERT INTO audit_events (id, actor_type, action, metadata, created_at)
+  VALUES (8001,'system','retention.test','{}'::jsonb, now() - interval '400 days'),
+         (8002,'system','retention.test','{}'::jsonb, now() - interval '400 days'),
+         (8003,'system','retention.test','{}'::jsonb, now());
 `);
 
   const jobMatch = doc.match(/-- RETENTION_JOB_BEGIN[\s\S]*?-- RETENTION_JOB_END/);
@@ -923,15 +1084,21 @@ async function runAssertions() {
   //     deleted between attempts so the partial unique indexes can never be the
   //     reason a pair is rejected.
   const I5 = "00000000-0000-0000-0000-000000000014";
+  const R5 = "00000000-0000-0000-0000-0000000000b4";
   const D5 = "00000000-0000-0000-0000-0000000000d5";
   await db.exec(`
   INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
                        outcome, side, expires_at, state)
   VALUES ('${I5}',repeat('5',64),'${U1}','${W1}','1','yes','buy',now() + interval '1 hour','SUBMITTED');
-  INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, closes_at)
+  VALUES ('${R5}','${I5}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() + interval '30 seconds');
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                  objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                  improvement_bps, config_snapshot)
-  VALUES ('${D5}','${I5}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
+  VALUES ('${D5}','${I5}','${R5}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
 `);
 
   // §2.10.2, transcribed. true = the pair must be accepted.
@@ -997,6 +1164,15 @@ async function runAssertions() {
 
   // 37. R3-05: baseline availability pairing, all four states. Payload presence is
   //     tied to AVAILABLE/STALE, reason presence to STALE/UNAVAILABLE.
+  //     A dedicated intent, because `rfq_sessions.intent_id` is UNIQUE and I5 already
+  //     owns the RFQ its routing decision names.
+  const I5B = "00000000-0000-0000-0000-000000000019";
+  await db.exec(`
+  INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
+                       outcome, side, expires_at, state)
+  VALUES ('${I5B}',repeat('9',64),'${U1}','${W1}','1','yes','buy',
+          now() + interval '1 hour','SUBMITTED');
+  `);
   const baselineCases = [
     // [baseline_state, payload, reason, mustAccept]
     ["PENDING", false, null, true],
@@ -1028,7 +1204,7 @@ async function runAssertions() {
       await db.exec(`INSERT INTO rfq_sessions
       (id, intent_id, state, baseline_state, amm_baseline_out_raw, amm_quote_json,
        baseline_market_id, baseline_slot, baseline_computed_at, baseline_reason, closes_at)
-      VALUES ('${id}','${I5}','OPEN','${state}', ${payloadSql}, ${reasonSql},
+      VALUES ('${id}','${I5B}','OPEN','${state}', ${payloadSql}, ${reasonSql},
               now() + interval '30 seconds');`);
       accepted = true;
     } catch {
@@ -1073,16 +1249,22 @@ async function runAssertions() {
   // 27. An UNKNOWN execution's artifact is evidence and may never be purged.
   //     Build a second intent's UNKNOWN execution, then attempt the purge.
   const I6 = "00000000-0000-0000-0000-000000000015";
+  const R6 = "00000000-0000-0000-0000-0000000000b5";
   const D6 = "00000000-0000-0000-0000-0000000000d6";
   const E6 = "00000000-0000-0000-0000-0000000000e6";
   await db.exec(`
   INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
                        outcome, side, expires_at, state)
   VALUES ('${I6}',repeat('6',64),'${U1}','${W1}','1','yes','buy',now() + interval '1 hour','SUBMITTED');
-  INSERT INTO routing_decisions (id, intent_id, attempt, candidates_json, chosen_plan_json,
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, closes_at)
+  VALUES ('${R6}','${I6}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() + interval '30 seconds');
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
                                  objective_value_raw, amm_baseline_out_raw, improvement_raw,
                                  improvement_bps, config_snapshot)
-  VALUES ('${D6}','${I6}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
+  VALUES ('${D6}','${I6}','${R6}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
   INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
                           state, tx_state, plan_json)
   VALUES ('${E6}','${I6}','${D6}',NULL,'idem-6','BUILDING','NOT_BUILT','{}'::jsonb);
@@ -1124,6 +1306,601 @@ async function runAssertions() {
     fail++;
   }
 
+  // =====================================================================================
+  // Revision 4 assertions (R4-01 … R4-09). Each one is a claim the review asked to be
+  // proven rather than asserted, and each has a matching negative control in
+  // scripts/validate-schema.negtest.mjs.
+  // =====================================================================================
+
+  // --- R4-01: R8 must prune unreferenced RFQs and retain referenced ones --------------
+  // The retention job ran above against two aged RFQs: R7 (referenced by a decision, a
+  // leg and a CONFIRMED execution) and RU (never routed). Deleting R7 would have
+  // destroyed the quote a receipt is verified against; deleting RU is correct pruning.
+  const r8 = await db.query(
+    `SELECT
+       (SELECT count(*) FROM rfq_sessions WHERE id = $1)::int            AS referenced_rfq,
+       (SELECT count(*) FROM quotes WHERE id = $2)::int                  AS referenced_quote,
+       (SELECT count(*) FROM routing_decision_legs
+         WHERE decision_id = $3 AND quote_id = $2)::int                  AS referenced_leg,
+       (SELECT count(*) FROM executions WHERE id = $4)::int              AS referenced_exec,
+       (SELECT count(*) FROM rfq_sessions WHERE id = $5)::int            AS pruned_rfq,
+       (SELECT count(*) FROM quotes WHERE id = $6)::int                  AS pruned_quote`,
+    [R7, Q7, D7, E7, RU, QU],
+  );
+  const r8r = r8.rows[0];
+  if (
+    r8r.referenced_rfq === 1 &&
+    r8r.referenced_quote === 1 &&
+    r8r.referenced_leg === 1 &&
+    r8r.referenced_exec === 1 &&
+    r8r.pruned_rfq === 0 &&
+    r8r.pruned_quote === 0
+  ) {
+    console.log(
+      "  + R4-01: R8 retained the referenced RFQ + quote + leg + execution, and pruned the unreferenced aged RFQ + quote",
+    );
+    pass++;
+  } else {
+    console.log(`  x R4-01: R8 retention outcome wrong: ${JSON.stringify(r8r)}`);
+    fail++;
+  }
+
+  // The retained row must still be *usable as evidence*, not merely present: the leg
+  // must still resolve to a quote whose signed terms are intact.
+  const r8Evidence = await db.query(
+    `SELECT l.quote_id = $1 AS leg_points_at_quote,
+            q.price_num IS NOT DISTINCT FROM NULL AS quote_terms_nullable,
+            q.in_amount_raw = 1000 AS quote_amount_intact,
+            q.state = 'SELECTED' AS quote_still_selected
+       FROM routing_decision_legs l JOIN quotes q ON q.id = l.quote_id
+      WHERE l.decision_id = $2`,
+    [Q7, D7],
+  );
+  if (
+    r8Evidence.rows[0]?.leg_points_at_quote === true &&
+    r8Evidence.rows[0]?.quote_amount_intact === true &&
+    r8Evidence.rows[0]?.quote_still_selected === true
+  ) {
+    console.log("  + R4-01: the retained leg still resolves to its quote and terms");
+    pass++;
+  } else {
+    console.log(
+      `  x R4-01: retained evidence is not resolvable: ${JSON.stringify(r8Evidence.rows)}`,
+    );
+    fail++;
+  }
+
+  // --- R4-02: the canonical commitment, recomputed from retained fields --------------
+  const golden = await db.query(
+    `SELECT encode(commitment_salt,'hex') AS salt_hex,
+            commitment, public_terms, amount_commitment, mm_allowlist_hash
+       FROM intent_commitments WHERE intent_id = $1`,
+    [GB9],
+  );
+  const g = golden.rows[0];
+  const gRecomputed = g ? recomputeCommitment(g.public_terms, g.salt_hex) : null;
+  if (g && gRecomputed === G_COMMITMENT && g.commitment === G_COMMITMENT) {
+    console.log(
+      "  + R4-02: golden vector reproduces — SHA-256(domain‖0x00‖salt‖0x00‖canonical_json) matches the published digest",
+    );
+    pass++;
+  } else {
+    console.log(
+      `  x R4-02: golden vector mismatch — published ${G_COMMITMENT}, row ${g?.commitment}, recomputed ${gRecomputed}`,
+    );
+    fail++;
+  }
+
+  // Independent path: the same terms serialised from a differently-ordered object must
+  // yield the same digest. This is what makes "canonical" mean something.
+  const gObj = g ? g.public_terms : {};
+  const reordered = {
+    mm_allowlist_hash: gObj.mm_allowlist_hash,
+    amount_commitment: gObj.amount_commitment,
+    expires_at: gObj.expires_at,
+    side: gObj.side,
+    outcome: gObj.outcome,
+    market_id: gObj.market_id,
+    intent_id: gObj.intent_id,
+    domain: gObj.domain,
+  };
+  const gReordered = g ? recomputeCommitment(reordered, g.salt_hex) : null;
+  if (gReordered === G_COMMITMENT) {
+    console.log("  + R4-02: identical digest via an independently-ordered terms object");
+    pass++;
+  } else {
+    console.log(`  x R4-02: digest depends on key order: ${gReordered}`);
+    fail++;
+  }
+
+  // One-byte mutation of each preimage component must change the digest.
+  const mutations = [
+    ["salt", () => recomputeCommitment(gObj, "ff" + g.salt_hex.slice(2))],
+    ["outcome", () => recomputeCommitment({ ...gObj, outcome: "no" }, g.salt_hex)],
+    ["side", () => recomputeCommitment({ ...gObj, side: "sell" }, g.salt_hex)],
+    ["market_id", () => recomputeCommitment({ ...gObj, market_id: "2" }, g.salt_hex)],
+    [
+      "expires_at",
+      () => recomputeCommitment({ ...gObj, expires_at: "2027-01-01T00:00:01Z" }, g.salt_hex),
+    ],
+    [
+      "amount_commitment",
+      () => recomputeCommitment({ ...gObj, amount_commitment: "0".repeat(64) }, g.salt_hex),
+    ],
+    [
+      "mm_allowlist_hash",
+      () => recomputeCommitment({ ...gObj, mm_allowlist_hash: "0".repeat(64) }, g.salt_hex),
+    ],
+    ["intent_id", () => recomputeCommitment({ ...gObj, intent_id: IU }, g.salt_hex)],
+  ];
+  const unchanged = mutations.filter(([, fn]) => fn() === G_COMMITMENT).map(([n]) => n);
+  if (g && unchanged.length === 0) {
+    console.log(
+      `  + R4-02: all ${mutations.length} preimage components are binding (no mutation collides)`,
+    );
+    pass++;
+  } else {
+    console.log(`  x R4-02: these mutations did NOT change the digest: ${unchanged.join(", ")}`);
+    fail++;
+  }
+
+  // Historical verification AFTER retention: the intents mirrors are purged for GB9, so
+  // the only surviving inputs are the intent_commitments row. Verification must still work.
+  const postRetention = await db.query(
+    `SELECT i.outcome IS NULL AND i.mirrors_purged_at IS NOT NULL AS mirrors_purged,
+            c.public_terms IS NOT NULL AS terms_retained,
+            c.commitment AS digest
+       FROM intents i JOIN intent_commitments c ON c.intent_id = i.id
+      WHERE i.id = $1`,
+    [GB9],
+  );
+  const pr = postRetention.rows[0];
+  const prRecomputed = pr ? recomputeCommitment(gObj, g.salt_hex) : null;
+  if (pr?.mirrors_purged === true && pr?.terms_retained === true && prRecomputed === pr.digest) {
+    console.log(
+      "  + R4-02: commitment recomputes from retained public_terms after the retention job purged the intent mirrors",
+    );
+    pass++;
+  } else {
+    console.log(`  x R4-02: post-retention verification failed: ${JSON.stringify(pr)}`);
+    fail++;
+  }
+
+  // The retained preimage must be internally consistent, or "recompute from retained
+  // fields" is unprovable. These are the shape CHECKs that make it so.
+  const I9 = "00000000-0000-0000-0000-00000000001b";
+  const R9 = "00000000-0000-0000-0000-0000000000bd";
+  const M2 = "00000000-0000-0000-0000-0000000000a2";
+  await db.exec(`
+  INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
+                       outcome, side, expires_at, state)
+  VALUES ('${I9}',repeat('b',64),'${U1}','${W1}','1','yes','buy',
+          now() + interval '1 hour','SUBMITTED');
+  INSERT INTO market_makers (id, display_name, signing_pubkey, status)
+  VALUES ('${M2}','mm2','pk2','ACTIVE');
+  `);
+  await expectReject(
+    "R4-02: public_terms.amount_commitment disagreeing with the column is rejected",
+    `INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                    public_terms, amount_commitment, mm_allowlist_hash)
+   VALUES ('${I9}', decode('${"11".repeat(32)}','hex'), '${"a".repeat(64)}',
+           '${JSON.stringify({
+             domain: "shroudx.intent.commitment.v1",
+             intent_id: I9,
+             market_id: "1",
+             outcome: "yes",
+             side: "buy",
+             expires_at: "2027-01-01T00:00:00Z",
+             amount_commitment: "b".repeat(64),
+             mm_allowlist_hash: "c".repeat(64),
+           })}'::jsonb, '${"a".repeat(64)}', '${"c".repeat(64)}');`,
+  );
+  await expectReject(
+    "R4-02: public_terms.intent_id disagreeing with the row is rejected",
+    `INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                    public_terms, amount_commitment, mm_allowlist_hash)
+   VALUES ('${I9}', decode('${"11".repeat(32)}','hex'), '${"a".repeat(64)}',
+           '${JSON.stringify({
+             domain: "shroudx.intent.commitment.v1",
+             intent_id: I2,
+             market_id: "1",
+             outcome: "yes",
+             side: "buy",
+             expires_at: "2027-01-01T00:00:00Z",
+             amount_commitment: "a".repeat(64),
+             mm_allowlist_hash: "c".repeat(64),
+           })}'::jsonb, '${"a".repeat(64)}', '${"c".repeat(64)}');`,
+  );
+  await expectReject(
+    "R4-02: public_terms missing a required preimage key is rejected",
+    `INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                    public_terms, amount_commitment, mm_allowlist_hash)
+   VALUES ('${I9}', decode('${"11".repeat(32)}','hex'), '${"a".repeat(64)}',
+           '{"domain":"shroudx.intent.commitment.v1","intent_id":"${I9}"}'::jsonb,
+           '${"a".repeat(64)}', '${"c".repeat(64)}');`,
+  );
+  await expectReject(
+    "R4-02: public_terms with a foreign domain is rejected",
+    `INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                    public_terms, amount_commitment, mm_allowlist_hash)
+   VALUES ('${I9}', decode('${"11".repeat(32)}','hex'), '${"a".repeat(64)}',
+           '${JSON.stringify({
+             domain: "shroudx.intent.commitment.v2",
+             intent_id: I9,
+             market_id: "1",
+             outcome: "yes",
+             side: "buy",
+             expires_at: "2027-01-01T00:00:00Z",
+             amount_commitment: "a".repeat(64),
+             mm_allowlist_hash: "c".repeat(64),
+           })}'::jsonb, '${"a".repeat(64)}', '${"c".repeat(64)}');`,
+  );
+  // And the control for all four: a fully consistent row is accepted.
+  await expectAccept(
+    "R4-02: a fully consistent intent_commitments row is accepted (control)",
+    `INSERT INTO intent_commitments (intent_id, commitment_salt, commitment,
+                                    public_terms, amount_commitment, mm_allowlist_hash)
+   VALUES ${commitmentRow(I9, "11".repeat(32), "a".repeat(64), "a".repeat(64), "c".repeat(64))};`,
+  );
+
+  // The salt must never be published in a receipt. Scan every receipt's full row text.
+  const saltLeak = await db.query(
+    `SELECT count(*)::int AS n FROM receipts
+      WHERE position($1 in (to_jsonb(receipts)::text)) > 0`,
+    [g ? g.salt_hex : G_SALT],
+  );
+  if (saltLeak.rows[0].n === 0) {
+    console.log("  + R4-02: no receipt row contains the commitment salt");
+    pass++;
+  } else {
+    console.log(`  x R4-02: ${saltLeak.rows[0].n} receipt(s) contain the commitment salt`);
+    fail++;
+  }
+
+  // --- R4-03: success blocks every later attempt; definitive failure does not ---------
+  const I8 = "00000000-0000-0000-0000-00000000001a";
+  const R8B = "00000000-0000-0000-0000-0000000000bc";
+  const D8 = "00000000-0000-0000-0000-0000000000d8";
+  const E8A = "00000000-0000-0000-0000-0000000000e8";
+  const E8B = "00000000-0000-0000-0000-0000000000e9";
+  const E8C = "00000000-0000-0000-0000-0000000000ea";
+  await db.exec(`
+  INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
+                       outcome, side, expires_at, state)
+  VALUES ('${I8}',repeat('a',64),'${U1}','${W1}','1','yes','buy',
+          now() + interval '1 hour','SUBMITTED');
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, closes_at)
+  VALUES ('${R8B}','${I8}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() + interval '30 seconds');
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
+                                 objective_value_raw, amm_baseline_out_raw, improvement_raw,
+                                 improvement_bps, config_snapshot)
+  VALUES ('${D8}','${I8}','${R8B}',1,'[]'::jsonb,'{}'::jsonb,1000,1000,0,0,'{}'::jsonb);
+  -- A definitive failure.
+  INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
+                          state, tx_state, plan_json, terminal_at, error_code)
+  VALUES ('${E8A}','${I8}','${D8}',NULL,'idem-8a','FAILED','NOT_BUILT','{}'::jsonb, now(), 'BUILD_FAILED');
+  `);
+
+  // Legitimate retry after a DEFINITIVE failure must still be allowed.
+  await expectAccept(
+    "R4-03: a retry is permitted after a definitive FAILED execution",
+    `INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
+                           state, tx_state, plan_json)
+   VALUES ('${E8B}','${I8}','${D8}',NULL,'idem-8b','BUILDING','NOT_BUILT','{}'::jsonb);`,
+  );
+
+  // Drive the retry to CONFIRMED, then prove no third attempt is possible.
+  await db.exec(`
+  UPDATE executions SET unsigned_tx_b64='tx8b', tx_state='BUILT' WHERE id='${E8B}';
+  UPDATE executions SET state='AWAITING_TRADER_SIG' WHERE id='${E8B}';
+  UPDATE executions SET state='SUBMITTED' WHERE id='${E8B}';
+  UPDATE executions SET state='CONFIRMED', terminal_at=now(), confirmed_at=now(),
+                        tx_signature='sig-8b' WHERE id='${E8B}';
+  `);
+  await expectReject(
+    "R4-03: no new BUILDING execution after a CONFIRMED settlement",
+    `INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
+                           state, tx_state, plan_json)
+   VALUES ('${E8C}','${I8}','${D8}',NULL,'idem-8c','BUILDING','NOT_BUILT','{}'::jsonb);`,
+  );
+  // The partial index alone would not catch this: FAILED is outside the indexed set. The
+  // BEFORE INSERT trigger must, or a "failure" row could be appended after success.
+  await expectReject(
+    "R4-03: a FAILED row cannot be appended after a CONFIRMED settlement (trigger, not index)",
+    `INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
+                           state, tx_state, plan_json, terminal_at, error_code)
+   VALUES ('${E8C}','${I8}','${D8}',NULL,'idem-8c','FAILED','NOT_BUILT','{}'::jsonb, now(), 'X');`,
+  );
+  const blockingSet = await db.query(
+    `SELECT state FROM executions WHERE intent_id = $1 ORDER BY created_at`,
+    [I8],
+  );
+  if (blockingSet.rows.map((r) => r.state).join(",") === "FAILED,CONFIRMED") {
+    console.log("  + R4-03: exactly one FAILED and one CONFIRMED execution exist; no third row");
+    pass++;
+  } else {
+    console.log(`  x R4-03: unexpected execution set: ${JSON.stringify(blockingSet.rows)}`);
+    fail++;
+  }
+
+  // --- R4-04: archive-then-delete, guard, idempotency, watermark boundary ------------
+  const archived = await db.query(
+    `SELECT
+       (SELECT count(*) FROM domain_events_archive WHERE id IN (9001,9002))::int AS aged_archived,
+       (SELECT count(*) FROM domain_events WHERE id IN (9001,9002))::int         AS aged_remaining,
+       (SELECT count(*) FROM domain_events WHERE id = 9003)::int                 AS fresh_remaining,
+       (SELECT count(*) FROM domain_events_archive WHERE id = 9003)::int         AS fresh_archived,
+       (SELECT count(*) FROM audit_events_archive WHERE id IN (8001,8002))::int  AS audit_archived,
+       (SELECT count(*) FROM audit_events WHERE id IN (8001,8002))::int          AS audit_remaining,
+       (SELECT count(*) FROM audit_events WHERE id = 8003)::int                  AS audit_fresh_remaining`,
+  );
+  const a = archived.rows[0];
+  if (
+    a.aged_archived === 2 &&
+    a.aged_remaining === 0 &&
+    a.fresh_remaining === 1 &&
+    a.fresh_archived === 0 &&
+    a.audit_archived === 2 &&
+    a.audit_remaining === 0 &&
+    a.audit_fresh_remaining === 1
+  ) {
+    console.log(
+      "  + R4-04: aged events archived then deleted; the fresh event is neither archived nor deleted",
+    );
+    pass++;
+  } else {
+    console.log(`  x R4-04: archive/delete outcome wrong: ${JSON.stringify(a)}`);
+    fail++;
+  }
+
+  const watermark = await db.query(
+    `SELECT stream, archived_high_id FROM retention_watermarks ORDER BY stream`,
+  );
+  const wm = Object.fromEntries(watermark.rows.map((r) => [r.stream, Number(r.archived_high_id)]));
+  if (wm.domain_events >= 9002 && wm.audit_events >= 8002) {
+    console.log(
+      `  + R4-04: watermarks advanced (domain_events=${wm.domain_events}, audit_events=${wm.audit_events})`,
+    );
+    pass++;
+  } else {
+    console.log(`  x R4-04: watermark not advanced: ${JSON.stringify(wm)}`);
+    fail++;
+  }
+
+  // The delete guard must be load-bearing: an aged event that was never archived must
+  // survive even when the delete statement is executed directly.
+  const deleteBlock = doc.match(/-- R9_DELETE_DOMAIN_BEGIN[\s\S]*?-- R9_DELETE_DOMAIN_END/);
+  if (!deleteBlock) {
+    console.log("  x R4-04: R9 delete block markers not found in the document");
+    fail++;
+  } else {
+    await db.exec(
+      `INSERT INTO domain_events (id, type, aggregate, aggregate_id, payload, created_at)
+       VALUES (9005,'intent.unarchived','intent','${I8}','{}'::jsonb, now() - interval '400 days')`,
+    );
+    await db.exec(deleteBlock[0]);
+    const guarded = await db.query(`SELECT count(*)::int AS n FROM domain_events WHERE id = 9005`);
+    if (guarded.rows[0].n === 1) {
+      console.log(
+        "  + R4-04: the R9 DELETE refuses an unarchived aged event (archive EXISTS guard)",
+      );
+      pass++;
+    } else {
+      console.log("  x R4-04: an unarchived event was deleted — the guard is not enforced");
+      fail++;
+    }
+  }
+
+  // Re-running the whole job must be idempotent and must now archive+delete 9005.
+  if (jobMatch) {
+    let rerunOk = true;
+    let rerunErr = "";
+    try {
+      await db.exec(jobMatch[0]);
+    } catch (error) {
+      rerunOk = false;
+      rerunErr = String(error.message).split("\n")[0];
+    }
+    const rerun = await db.query(
+      `SELECT (SELECT count(*) FROM domain_events_archive WHERE id = 9005)::int AS archived,
+              (SELECT count(*) FROM domain_events WHERE id = 9005)::int         AS remaining,
+              (SELECT count(*) FROM domain_events_archive WHERE id IN (9001,9002))::int AS dupes`,
+    );
+    const rr = rerun.rows[0];
+    if (rerunOk && rr.archived === 1 && rr.remaining === 0 && rr.dupes === 2) {
+      console.log(
+        "  + R4-04: a second run is idempotent — no duplicate archive rows, and the unarchived event is now archived then deleted",
+      );
+      pass++;
+    } else {
+      console.log(
+        `  x R4-04: second run not idempotent: ok=${rerunOk} ${rerunErr} ${JSON.stringify(rr)}`,
+      );
+      fail++;
+    }
+  }
+
+  // Archive tables are append-only: cold storage cannot be rewritten or purged.
+  await expectReject(
+    "R4-04: UPDATE on domain_events_archive rejected (append-only trigger)",
+    `UPDATE domain_events_archive SET payload='{}'::jsonb WHERE id=9001;`,
+  );
+  await expectReject(
+    "R4-04: DELETE on audit_events_archive rejected (append-only trigger)",
+    `DELETE FROM audit_events_archive WHERE id=8001;`,
+  );
+
+  // --- R4-05: cross-intent, cross-RFQ and superseded-quote bindings ------------------
+  await expectReject(
+    "R4-05: execution whose decision belongs to a different intent",
+    `INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
+                           state, tx_state, plan_json)
+   VALUES ('00000000-0000-0000-0000-0000000000eb','${I4}','${D2}',NULL,'idem-x1',
+           'BUILDING','NOT_BUILT','{}'::jsonb);`,
+  );
+  // A dedicated intent, so the ONLY possible violation is the composite FK: no live
+  // decision, no attempt collision, and the RFQ exists but belongs to another intent.
+  await db.exec(`
+  INSERT INTO rfq_sessions (id, intent_id, state, baseline_state, amm_baseline_out_raw,
+                            amm_quote_json, baseline_market_id, baseline_slot,
+                            baseline_computed_at, closes_at)
+  VALUES ('${R9}','${I9}','OPEN','AVAILABLE',1000,'{}'::jsonb,'1',100,now(),
+          now() + interval '30 seconds');
+  `);
+  await expectReject(
+    "R4-05: routing decision naming an RFQ that belongs to a different intent",
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json,
+                                   chosen_plan_json, objective_value_raw, amm_baseline_out_raw,
+                                   improvement_raw, improvement_bps, config_snapshot)
+   VALUES ('00000000-0000-0000-0000-0000000000db','${I9}','${R3}',1,'[]'::jsonb,'{}'::jsonb,
+           1000,1000,0,0,'{}'::jsonb);`,
+  );
+  // Control for the assertion above: identical row with the intent's OWN RFQ is accepted,
+  // so the rejection is attributable to the RFQ/intent mismatch and nothing else.
+  await expectAccept(
+    "R4-05: the same decision with its own RFQ is accepted (control for the assertion above)",
+    `INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json,
+                                   chosen_plan_json, objective_value_raw, amm_baseline_out_raw,
+                                   improvement_raw, improvement_bps, config_snapshot)
+   VALUES ('00000000-0000-0000-0000-0000000000db','${I9}','${R9}',1,'[]'::jsonb,'{}'::jsonb,
+           1000,1000,0,0,'{}'::jsonb);`,
+  );
+  await expectReject(
+    "R4-05: leg whose quote belongs to a different RFQ",
+    `INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                      intent_id, rfq_id, mm_id,
+                                      in_amount_raw, out_amount_raw)
+   VALUES ('${D2}',5,'mm','${Q7}','${I1}','${R1}','${M1}',500,480);`,
+  );
+  await expectReject(
+    "R4-05: leg binding a SUPERSEDED quote (trigger requires SELECTED)",
+    `INSERT INTO routing_decision_legs (decision_id, leg_index, kind, quote_id,
+                                      intent_id, rfq_id, mm_id,
+                                      in_amount_raw, out_amount_raw)
+   VALUES ('${D2}',6,'mm','${Q2}','${I1}','${R1}','${M1}',500,480);`,
+  );
+
+  const D9 = "00000000-0000-0000-0000-0000000000dc";
+  await db.exec(`
+  INSERT INTO routing_decisions (id, intent_id, rfq_id, attempt, candidates_json, chosen_plan_json,
+                                 objective_value_raw, amm_baseline_out_raw, improvement_raw,
+                                 improvement_bps, config_snapshot)
+  VALUES ('${D9}','${I4}','00000000-0000-0000-0000-0000000000b7',1,'[]'::jsonb,'{}'::jsonb,
+          1000,1000,0,0,'{}'::jsonb);
+  `);
+  await expectReject(
+    "R4-05: execution binding an MM quote that is not a leg of its own decision",
+    `INSERT INTO executions (id, intent_id, routing_decision_id, mm_quote_id, idempotency_key,
+                           state, tx_state, plan_json)
+   VALUES ('00000000-0000-0000-0000-0000000000ec','${I4}','${D9}','${Q3}','idem-x2',
+           'BUILDING','NOT_BUILT','{}'::jsonb);`,
+  );
+  await expectReject(
+    "R4-05: an execution's quote cannot be rebound after the fact",
+    `UPDATE executions SET mm_quote_id = NULL WHERE id='${E7}';`,
+    { table: "executions", id: E7 },
+  );
+  await expectReject(
+    "R4-05: an execution's intent cannot be rebound after the fact",
+    `UPDATE executions SET intent_id='${I8}' WHERE id='${E7}';`,
+    { table: "executions", id: E7 },
+  );
+
+  // --- R4-09: the signed fill contract is enforced arithmetic ------------------------
+  // PARTIAL_LINEAR at 96/100 with floor rounding.
+  await expectAccept(
+    "R4-09: PARTIAL_LINEAR out = floor(in * num / den) accepted",
+    `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                       fill_mode, max_in_raw, min_fill_in_raw, price_num, price_den,
+                       expires_at, nonce, signature, state)
+   VALUES ('00000000-0000-0000-0000-0000000000cc','${R1}','${M1}',20,'usdcToYes',1000,960,
+           'PARTIAL_LINEAR',10000,100, 96, 100, now() + interval '20 seconds','n20','s20','RECEIVED');
+   UPDATE quotes SET state='REJECTED', rejection_code='VECTOR' WHERE id='00000000-0000-0000-0000-0000000000cc';`,
+  );
+  await expectReject(
+    "R4-09: PARTIAL_LINEAR out = floor(in*num/den) + 1 rejected",
+    `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                       fill_mode, max_in_raw, min_fill_in_raw, price_num, price_den,
+                       expires_at, nonce, signature, state)
+   VALUES ('00000000-0000-0000-0000-0000000000cd','${R1}','${M1}',21,'usdcToYes',1000,961,
+           'PARTIAL_LINEAR',10000,100, 96, 100, now() + interval '20 seconds','n21','s21','RECEIVED');`,
+  );
+  // Exact rational boundary: 3 * 1/3 = 1 exactly; FLOOR and CEIL differ at 4 * 1/3.
+  await expectAccept(
+    "R4-09: rounding vector in=3 num=1 den=3 -> out=1 (exact) accepted",
+    `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                       fill_mode, max_in_raw, min_fill_in_raw, price_num, price_den,
+                       expires_at, nonce, signature, state)
+   VALUES ('00000000-0000-0000-0000-0000000000d1','${R1}','${M1}',22,'usdcToYes',3,1,
+           'PARTIAL_LINEAR',10,0, 1, 3, now() + interval '20 seconds','n22','s22','RECEIVED');
+   UPDATE quotes SET state='REJECTED', rejection_code='VECTOR' WHERE id='00000000-0000-0000-0000-0000000000d1';`,
+  );
+  await expectReject(
+    "R4-09: rounding vector in=4 num=1 den=3 -> out=2 (ceiling) rejected; FLOOR is 1",
+    `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                       fill_mode, max_in_raw, min_fill_in_raw, price_num, price_den,
+                       expires_at, nonce, signature, state)
+   VALUES ('00000000-0000-0000-0000-0000000000d2','${R1}','${M1}',23,'usdcToYes',4,2,
+           'PARTIAL_LINEAR',10,0, 1, 3, now() + interval '20 seconds','n23','s23','RECEIVED');`,
+  );
+  await expectReject(
+    "R4-09: ALL_OR_NOTHING with min_fill_in_raw < max_in_raw (would authorise a partial fill)",
+    `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature, state)
+   VALUES ('00000000-0000-0000-0000-0000000000d3','${R1}','${M1}',24,'usdcToYes',1000,960,
+           'ALL_OR_NOTHING',1000,500, now() + interval '20 seconds','n24','s24','RECEIVED');`,
+  );
+  await expectReject(
+    "R4-09: ALL_OR_NOTHING whose in_amount_raw is below max_in_raw",
+    `INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                       fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature, state)
+   VALUES ('00000000-0000-0000-0000-0000000000d4','${R1}','${M1}',25,'usdcToYes',900,960,
+           'ALL_OR_NOTHING',1000,1000, now() + interval '20 seconds','n25','s25','RECEIVED');`,
+  );
+  // A selected quote's signed terms cannot be rewritten.
+  await expectReject(
+    "R4-09: a SELECTED quote's price cannot be mutated",
+    `UPDATE quotes SET price_num=1, price_den=2 WHERE id='${Q3}';`,
+    { table: "quotes", id: Q3 },
+  );
+  await expectReject(
+    "R4-09: a SELECTED quote's max_in_raw cannot be mutated",
+    `UPDATE quotes SET max_in_raw=99999 WHERE id='${Q3}';`,
+    { table: "quotes", id: Q3 },
+  );
+  // Freezing must apply from VALID, not only from SELECTED: a quote that is VALID can
+  // still be chosen later, so its terms must already be frozen. M2 is used because M1
+  // already holds the single ACTIVE quote for this RFQ.
+  await db.exec(`
+  INSERT INTO quotes (id, rfq_id, mm_id, version, direction, in_amount_raw, out_amount_raw,
+                      fill_mode, max_in_raw, min_fill_in_raw, expires_at, nonce, signature,
+                      state, verified_at)
+  VALUES ('00000000-0000-0000-0000-0000000000de','${R1}','${M2}',1,'usdcToYes',1000,960,
+          'ALL_OR_NOTHING',1000,1000, now() + interval '20 seconds','n30','s30','VALID', now());
+  `);
+  await expectReject(
+    "R4-09: a VALID quote's signed rate cannot be mutated",
+    `UPDATE quotes SET out_amount_raw=999, price_num=1, price_den=1, fill_mode='PARTIAL_LINEAR'
+      WHERE id='00000000-0000-0000-0000-0000000000de';`,
+    { table: "quotes", id: "00000000-0000-0000-0000-0000000000de" },
+  );
+  await expectReject(
+    "R4-09: a VALID quote's expiry cannot be extended",
+    `UPDATE quotes SET expires_at = now() + interval '10 years'
+      WHERE id='00000000-0000-0000-0000-0000000000de';`,
+    { table: "quotes", id: "00000000-0000-0000-0000-0000000000de" },
+  );
+  // And the control: a permitted state-only update on that same VALID row still works.
+  await expectAccept(
+    "R4-09: a state-only update on a VALID quote is still permitted (control)",
+    `UPDATE quotes SET state='SUPERSEDED', superseded_by='${Q3}'
+      WHERE id='00000000-0000-0000-0000-0000000000de';`,
+    { table: "quotes", id: "00000000-0000-0000-0000-0000000000de" },
+  );
+
   // 41-47. Every partial unique index the review depends on must be present BY NAME.
   // These are asserted last, deliberately: assertion numbers are cited by label in
   // TESTING_STATUS.md, and inserting assertions in the middle silently renumbers every
@@ -1134,8 +1911,7 @@ async function runAssertions() {
     "quotes_one_pending_per_mm_rfq",
     "routing_decisions_one_live",
     "routing_decision_legs_one_amm",
-    "executions_one_unresolved_per_intent",
-    "executions_one_confirmed_per_intent",
+    "executions_one_blocking_per_intent",
     "executions_one_per_quote",
   ];
   const indexNames = new Set(idx.rows.map((r) => r.indexname));

@@ -245,6 +245,52 @@ Two options existed and one was chosen:
 - Historical receipt verification is **unaffected**: verification uses the commitment, the salt and
   the chain, never `owner_wallet`.
 
+**R4-10 — the four operations, distinguished, because revision 3 used one word for all of them.**
+The purge above is **field-level redaction of one column**, and nothing more. Calling it
+"anonymisation" (or implying the trader becomes unlinkable) would be false, and R4-10 found the
+vocabulary being used loosely. The distinctions:
+
+| Operation                                    | What it means here                                                                                        | Does SHROUDX do it?                                                                                                                                                         |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Wallet-field purge**                       | `intents.owner_wallet → NULL` + `wallet_purged_at`, 90 d after terminal. One column, one row class.       | **yes** — `13_DATABASE_DESIGN.md` §2.14.1 R2                                                                                                                                |
+| **Pseudonymisation**                         | Replace the identifier with a stable surrogate so records stay correlatable but not directly identifying. | **partially, by accident**: `owner_user_id` (a UUID) remains on the intent, so the intent is still attributable to an account — just not directly to an address in that row |
+| **Anonymisation**                            | No party, including the platform, can re-identify. Irreversible and unlinkable.                           | **no** — the platform retains `owner_user_id`, and `wallet_links` retains the address                                                                                       |
+| **Complete erasure (right to be forgotten)** | The data is gone from primary storage, backups, WAL, replicas and any restoration.                        | **no** — see the limitation table below                                                                                                                                     |
+
+**What linkage actually survives a purge, traced field by field.** This is the table R4-10 asked for;
+it is the whole answer, and it is why the purge is not called anonymisation:
+
+| Surviving record                              | Links to                     | Retention                                   | Recoverable by                         |
+| --------------------------------------------- | ---------------------------- | ------------------------------------------- | -------------------------------------- |
+| `intents.owner_user_id`                       | the account                  | permanent (never purged)                    | app, operator                          |
+| `wallet_links.address` (for that user)        | the account → address        | life of the account                         | app, operator                          |
+| `intents.commitment` / `intent_commitments`   | the intent, permanently      | permanent                                   | app, operator, owning trader, on-chain |
+| `receipts.*`                                  | the intent → the on-chain tx | permanent                                   | anyone (public by design)              |
+| `domain_events` (settlement events)           | intent → timestamp           | 1 y in the table, then archived permanently | app, operator                          |
+| `audit_events` (incl. `commitment_salt.read`) | actor → intent               | 1 y in the table, then archived permanently | app, operator                          |
+| `auth_nonces.wallet`                          | address                      | ≤ 5 minutes                                 | app                                    |
+| `executions.tx_signature`                     | the on-chain transaction     | permanent                                   | anyone                                 |
+
+**Therefore: a party holding the database can re-link a purged intent to an account and, via
+`wallet_links`, to a wallet address, and from there to the public on-chain transaction.** The purge
+removes one convenient join; it does not break the chain. Any document claiming otherwise is wrong.
+
+**Backups, WAL, replicas and restoration — the honest limits.** A row-level `UPDATE` does not reach
+copies already made:
+
+| Surface                       | Effect of the purge                                   | Bound                                                             |
+| ----------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------- |
+| Managed-Postgres backups      | The pre-purge value persists until the backup expires | ≤ 35 days (`13_DATABASE_DESIGN.md` §5)                            |
+| WAL / point-in-time recovery  | The old tuple remains replayable for the PITR window  | provider PITR window (≤ 35 days, same bound)                      |
+| Read replicas                 | The purge replicates, with replication lag            | seconds; **not instantaneous**                                    |
+| A restored backup             | Restores the pre-purge value and re-creates the join  | until the backup ages out; a restore is a **re-disclosure event** |
+| Snapshots taken for analytics | Not covered by this schema at all                     | **uncontrolled** — recorded as TD-18                              |
+
+**Consequence for user-facing copy.** The product may say: _"We remove the wallet address from the
+intent record 90 days after it settles."_ It may **not** say: _"We delete your data"_, _"your trades
+are unlinkable"_, _"we erase your identity"_, or _"erasure is complete"_. The banned-claim gate
+enforces this (`scripts/banned-claims-baseline.json`).
+
 No document may describe this purge as anonymisation, and none does.
 
 ### 3.3 `rfq_sessions`, `rfq_participants`
@@ -387,16 +433,56 @@ is disclosed here rather than papered over.
 
 ### 3.7 `receipts`, `receipt_verifications`
 
-| Field                                                                                                                                  | Class               | Readable by | Encrypted at rest | Becomes public                 | Retention | Deletion |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------- | ----------------- | ------------------------------ | --------- | -------- |
-| all amount fields (`amm_in_raw`, `amm_out_raw`, `amm_baseline_out_raw`, `mm_in_raw`, `mm_out_raw`, `fee_raw`, `price_improvement_raw`) | **PUBLIC-ON-CHAIN** | anyone      | n/a               | already public at confirmation | permanent | never    |
-| `intent_commitment`                                                                                                                    | PUBLIC              | anyone      | n/a               | on-chain in the memo           | permanent | never    |
-| `mm_pubkey`, `tx_signature`, `executed_at`                                                                                             | PUBLIC              | anyone      | n/a               | on-chain                       | permanent | never    |
-| `receipt_verifications.*`                                                                                                              | PUBLIC              | anyone      | n/a               | derived from chain             | permanent | never    |
+Revision 3 classified **every** receipt amount field as `PUBLIC-ON-CHAIN` and stated that "every field
+in them is readable from the chain". **That was wrong for three fields**, and R4-07 named them. The
+classification is replaced by per-field provenance.
 
-Receipts contain **no pre-settlement secret** — by construction they are written only after
-confirmation, and every field in them is readable from the chain. That is why they are exempt from
-the encryption rule and why they are permanent.
+#### 3.7.1 Provenance classes — the only four that exist
+
+| Class                              | Meaning                                                                                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CHAIN-OBSERVABLE**               | A verifier reads it directly from the confirmed transaction or its pre/post token balances. No trust in ShroudX required.                                 |
+| **DERIVED-FROM-CHAIN**             | Computable by the verifier from CHAIN-OBSERVABLE values with a published formula. Still independently reproducible, but only if the formula is published. |
+| **SHROUDX-COMPUTED**               | Produced by ShroudX's own arithmetic (router, fee split, baseline). A verifier can re-derive it only by trusting or reimplementing ShroudX's code.        |
+| **NOT-INDEPENDENTLY-REPRODUCIBLE** | Not recoverable by a third party from public data at all — it is an assertion by ShroudX.                                                                 |
+
+#### 3.7.2 Field-by-field provenance
+
+| Field                       | Class                  | Where it comes from                                                                          | What a verifier can actually check                                                                   |
+| --------------------------- | ---------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `tx_signature`              | **CHAIN-OBSERVABLE**   | the transaction itself                                                                       | everything: existence, slot, success, block time                                                     |
+| `executed_at`               | **CHAIN-OBSERVABLE**   | `blockTime` of the confirmed tx                                                              | equality with the chain                                                                              |
+| `intent_commitment`         | **CHAIN-OBSERVABLE**   | the settlement memo (v4 `Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH`)                       | the memo bytes contain exactly this digest                                                           |
+| `market_id`                 | **CHAIN-OBSERVABLE**   | the market PDA the tx touched                                                                | the account list                                                                                     |
+| `mm_pubkey`                 | **CHAIN-OBSERVABLE**   | the MM's SPL transfer signature in the same tx                                               | the signer list                                                                                      |
+| **`amm_in_raw`**            | **CHAIN-OBSERVABLE**   | the trader's USDC transfer into the pm-AMM vault, read from pre/post balances                | exact equality with the balance delta                                                                |
+| **`amm_out_raw`**           | **CHAIN-OBSERVABLE**   | the outcome-token transfer out of the pm-AMM vault, from pre/post balances                   | exact equality with the balance delta                                                                |
+| **`mm_in_raw`**             | **CHAIN-OBSERVABLE**   | the trader's transfer to the MM                                                              | exact equality with the balance delta                                                                |
+| **`mm_out_raw`**            | **CHAIN-OBSERVABLE**   | the MM's transfer to the trader                                                              | exact equality with the balance delta                                                                |
+| **`fee_raw`**               | **DERIVED-FROM-CHAIN** | `floor(amm_in_raw × 200 / 10000)` (USDC-in) or `floor(amm_out_raw × 200 / 10000)` (USDC-out) | recompute from `amm_*_raw`; equals the program's own `SWAP_FEE_BPS = 200`                            |
+| **`amm_baseline_out_raw`**  | **SHROUDX-COMPUTED**   | the pm-AMM output the router computed **for the trader's size before any MM leg**            | **only** by reimplementing pm-AMM integer math over the pre-tx reserve state — not present in the tx |
+| **`price_improvement_raw`** | **SHROUDX-COMPUTED**   | `objective_value_raw − amm_baseline_out_raw` (§`13` §2.9 `CHECK`)                            | only if `amm_baseline_out_raw` is reproducible; otherwise it inherits that unverifiability           |
+| **`improvement_bps`**       | **SHROUDX-COMPUTED**   | `round(price_improvement_raw × 10000 / amm_baseline_out_raw)`                                | same dependency; also depends on ShroudX's rounding choice                                           |
+| `receipt_verifications.*`   | **SHROUDX-COMPUTED**   | output of ShroudX's verifier                                                                 | that a verification ran; **not** that it was correct                                                 |
+
+**The two consequences that must not be softened:**
+
+1. **`amm_baseline_out_raw`, `price_improvement_raw` and `improvement_bps` are NOT chain-observable.**
+   They describe a _counterfactual_ — what the AMM would have paid for the whole size had no MM
+   quoted. A confirmed transaction contains no counterfactual. Calling them "readable from the
+   chain" (revision 3) is false. They are ShroudX's claim about its own routing decision.
+2. **`baselineIndependentlyVerifiable` is `false` in every receipt, and stays `false`** until a
+   baseline-evidence artifact is bound to the receipt and a third party can recompute it
+   (`ADR-0008` OQ-7, `25_OPEN_QUESTIONS.md`). No such artifact exists in this tree.
+
+**What this does not undermine.** `amm_in_raw`/`amm_out_raw`/`mm_in_raw`/`mm_out_raw`/`fee_raw` — the
+actual value the trader received — _are_ independently checkable, and so is the commitment. The
+receipt is therefore a **partially** independently verifiable artifact, and the honest label is
+"the executed amounts are on-chain; the improvement claim is not". Saying that plainly is the fix.
+
+**Receipts still contain no pre-settlement secret.** That part of revision 3 stands: a receipt is
+written only after confirmation and contains no amount, floor or salt from before the trade. The
+error was over-claiming _verifiability_, not under-claiming _secrecy_.
 
 ### 3.8 Events, audit, notifications, config
 
@@ -528,15 +614,33 @@ guess offline. Both properties — permanent retention and restricted readabilit
 
 **The salt is never published on-chain.** The commitment is written into the transaction memo; the
 salt is not. A published salt would make the commitment useless as anti-enumeration material —
-anyone could brute-force candidate terms against it. `08_PRIVACY_MODEL.md` §4.3 and
-`13_DATABASE_DESIGN.md` §2.5.3 state the same, and the memo payload is asserted not to contain it.
+anyone could brute-force candidate terms against it.
+
+**R4-06 correction — "never leaves the platform" was false and is withdrawn.** Revision 3 asserted
+the salt was "never published and never left the platform" while `14_API_SPECIFICATION.md` §3.14
+documented `GET /api/v1/intents/:id/commitment` returning it to the owning trader. The two statements
+cannot both be true. The corrected, authoritative wording lives in `08_PRIVACY_MODEL.md` §4.3.7 and
+says:
+
+> The salt is never published on-chain and never appears in a receipt, a receipt endpoint response,
+> or any market-maker-facing response. It is returned **only** to the authenticated owning trader,
+> and to the application service role for receipt verification (every such read is audited).
+
+Returning it to the owner is deliberate: without it the trader cannot verify their own receipt without
+trusting the platform, which would make "independently verifiable" false for the one party with a
+legitimate interest. The exposure is bounded — the owner already knows their own terms — but it is a
+real exposure and is disclosed rather than denied.
 
 **Historical receipt verification works after the ciphertext is gone**, because the ciphertext was
-never an input to it. Verification recomputes
+never an input to it. **R4-02 correction:** revision 3 said verification recomputes
 `SHA256(canonical_json({commitment_salt, market_id, outcome, side, in_amount_raw, min_out_raw, expires_at}))`
-from the salt **plus terms the verifier already has** — from the receipt, the memo and the chain.
-The ciphertext is the _source_ of those terms at trade time; the receipt is the source at
-verification time.
+— a formula that (a) differed from `08_PRIVACY_MODEL.md` §4.3, (b) omitted `intent_id`, and
+(c) required `in_amount_raw`/`min_out_raw`, which the retention job destroys. It could not have
+worked. Verification now recomputes the canonical form defined **once** in
+`08_PRIVACY_MODEL.md` §4.3.1 from `intent_commitments.commitment_salt` plus
+`intent_commitments.public_terms`, both of which are never purged. The raw amounts are bound by
+`amount_commitment` and are recoverable only from the trader or the settled on-chain transfer — a
+disclosed limitation, not a hidden one.
 
 **Three independent enforcement mechanisms**, because permanent data is the one category where a
 single mistake is unrecoverable:
@@ -651,7 +755,7 @@ terms; the trader's floor is enforced by the router (`BELOW_TRADER_MIN_OUT`) and
 
 ### 7.2 The commitment is an unsalted hash over the secret amounts
 
-`08_PRIVACY_MODEL.md` §4.3 defines:
+`08_PRIVACY_MODEL.md` §4.3 defined:
 
 ```
 intent_commitment = SHA256(canonical_json({ intent_id, market, outcome, side,
@@ -673,6 +777,19 @@ the commitment is still a binding commitment (the platform cannot change the ter
 but it is no longer an enumerable oracle without the salt. The salt is retained permanently —
 deleting it would destroy the ability to verify historical receipts — and it is not a secret in the
 key-management sense, only an anti-enumeration value.
+
+**R4-02 — the resolution above was incomplete, and the formula was never written down.** A salt
+alone does not fix the oracle if the commitment still hashes the amounts _directly_: an attacker with
+the salt (or a database compromise, TD-15) recovers them. Revision 4 replaces the single hash with a
+two-level construction:
+
+- `amount_commitment` — salted commitment over `in_amount_raw` and `min_out_raw` only;
+- `commitment` — salted commitment over the public terms plus the two opaque digests
+  (`amount_commitment`, `mm_allowlist_hash`).
+
+The byte-exact specification — field list, key order, encoding, separators, hash, salt size and the
+golden test vector — is **`08_PRIVACY_MODEL.md` §4.3.1–§4.3.5**. This ADR deliberately does not
+restate it: five documents paraphrasing one formula is what produced R4-02.
 
 **Where the salt lives, corrected in revision 3 (R3-02).** Revision 2 stored it in
 `intent_secrets`, alongside the ciphertext that the retention job deletes. That would have destroyed
@@ -765,8 +882,8 @@ the salted form is not).
    statement that the wallet address becomes visible at broadcast and in no other platform way.
 4. **§3** — the per-field inventory, including that `plan_json`, `unsigned_tx_b64`,
    `candidates_json`, `amm_quote_json` and `quotes.*_raw` are **plaintext at rest**.
-5. **§3.2.1** — that `owner_wallet` is purged with an explicit marker, and that this is not
-   anonymisation.
+5. **§3.2.1** — that `owner_wallet` is purged with an explicit marker, and that this is
+   field-level redaction rather than anonymisation.
 6. **§3.5.1** — state-dependent retention for pre-settlement artifacts expressed against the real
    execution enum (`FAILED` + `NOT_BUILT`, **not** a nonexistent `REJECTED` state), and that a
    never-submitted plan is not "public".

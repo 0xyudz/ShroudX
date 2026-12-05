@@ -124,6 +124,38 @@ Consequences, stated plainly:
 The ✅ rows that remain above are unchanged because each is backed by Rust source, the IDL, the
 `.d.ts`, or a direct chain query — none of them depended on the missing helper.
 
+#### 2.3.2 Account-level verification (revision 4, R4-08) — what `swap` actually requires
+
+R4-08 asked whether the prerequisite list covered **every account the composition needs**. It did
+not. The evidence below is taken from the canonical IDL and the SDK builder, not from prose, because
+prose is what got E5 wrong.
+
+| Check                                                                          | Source                                                                  | Result                                                          |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `swap` declares **12** accounts                                                | `src/idl/pm_amm.json`, `instructions[swap].accounts`                    | 12 (11 named + `token_program` with fixed address)              |
+| `user_collateral`, `user_yes`, `user_no` are **all required and non-optional** | same                                                                    | ✅ all three `{writable: true}`, none `optional`                |
+| `creator_usdc` is `optional: true`                                             | same                                                                    | ✅ — so E4 is conditional                                       |
+| `dao_usdc` is required (not optional)                                          | same                                                                    | ✅ — E3 is unconditional                                        |
+| `market`, `vault`, `yes_mint`, `no_mint`, `collateral_mint` are required       | same                                                                    | ✅ — E9                                                         |
+| `buildSwap` derives **three** trader ATAs from `p.signer`                      | `dist/index.js` `buildSwap`                                             | ✅ `userCollateral`, `userYes`, `userNo`                        |
+| `buildSwap` passes `creatorUsdc = authority.equals(signer) ? null : ATA`       | same                                                                    | ✅ — corrects E4's unconditional wording                        |
+| `buildSwap` passes `daoUsdc = ATA(collateralMint, PROTOCOL_DAO, true)`         | same                                                                    | ✅ — E3                                                         |
+| Trader ATA ownership is enforced **inside the program**                        | `swap.rs` `Swap` struct: `constraint = user_*.owner == signer.key()`    | ✅ — SHROUDX cannot substitute another payer                    |
+| Anchor deserialises every declared `Box<Account<TokenAccount>>`                | `swap.rs` struct definition                                             | ✅ both YES and NO ATAs must be **initialised**, even if unused |
+| `createAssociatedTokenAccountIdempotent` is a no-op when the ATA exists        | SPL Associated Token Account program                                    | ✅ — so "can create" ≠ "must pay rent"                          |
+| ATA rent per account                                                           | SPL token account size (165 bytes) at 6960 lamports/byte-year + 2 years | 2,039,280 lamports → max 6,117,840 for three                    |
+
+**What this changes in the documents.** E5 in `13_DATABASE_DESIGN.md` §2.7.2 and `ADR-0008` §2.1 is
+corrected to count three ATAs and to condition the rent requirement on the _missing_ set; E4 is
+corrected to allow the trader-is-creator case; E9–E12 are added. `ADR-0004` §7 carries the corrected
+rent table. The prerequisite→instruction map is `ADR-0008` §2.1.3.
+
+**What remains unproven, and must not be described as proven.** Every row above is a **source
+inspection** (`T1`). None of it is an executed test: no transaction has been built, simulated or
+confirmed against a live market (`TECHNICAL_DEBT.md` TD-11 — devnet faucet closed). The claim "the
+prerequisite list is complete" is therefore a claim about _the IDL and the SDK builder as read_, and a
+devnet integration test is required to close it. Tracked as OQ-10 and OQ-11.
+
 ### 2.4 SDK packaging
 
 | Fact                                                            | Value                                                                              | Status |

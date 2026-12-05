@@ -20,30 +20,43 @@ entries were corrected because they described a system the documents no longer d
 blocks a capability, a claim, or a refinement. That distinction is stated here so the register cannot
 be read as a flat list of equally weighted items.
 
+**Revision 4 changes to this register.** No question was closed and none was marked resolved. Four
+entries were added and two were corrected:
+
+| #   | Change                                                                                                                                                                 |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **OQ-10 added (R4-08)** — the E1–E12 prerequisite list is source-inspected only; completeness needs a devnet matrix in which each prerequisite is violated             |
+| 2   | **OQ-11 added (R4-08)** — the ATA rent figure is derived, not chain-observed, and the "only missing ATAs" predicate is untested against real cluster state             |
+| 3   | **P2-Q10 added** — MM inventory is checked point-in-time, not reserved (TD-14); E10 does not guarantee fillability                                                     |
+| 4   | **OQ-9 corrected** — the commitment construction is now two-level (`amount_commitment` + outer commitment), not a single salted hash; see `08_PRIVACY_MODEL.md` §4.3.1 |
+
 ---
 
 ## 0. Summary
 
-| ID       | Question                                                                                                     | Blocks                                                                                              | Severity     |
-| -------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------ |
-| **OQ-1** | How is an exact, fee- and accrual-correct AMM quote obtained?                                                | **The split optimizer, the AMM baseline (C1), routing of any kind** — but **not** intent acceptance | **Critical** |
-| OQ-2     | Does a trader's wallet display SPL transfer amounts well enough for MM-only's guarantee to be meaningful?    | MM-only (C-B) product viability                                                                     | High         |
-| OQ-3     | Should MM-only (C-B) be enabled at all in v1?                                                                | Router feasible set (only once OQ-1 closes)                                                         | High         |
-| OQ-4     | Is SPL `approve` delegation preferable to MM co-signing?                                                     | Settlement latency design                                                                           | Medium       |
-| OQ-5     | Does the 1232-byte v0 limit hold for C-C across all four directions?                                         | C-C feasibility                                                                                     | Medium       |
-| OQ-6     | What happens if the market resolves between quote and submission?                                            | Failure taxonomy                                                                                    | Medium       |
-| OQ-7     | Can the AMM baseline become independently verifiable on-chain?                                               | The "we beat the AMM" claim                                                                         | High         |
-| OQ-8     | Must pre-settlement artifacts be encrypted at rest?                                                          | Privacy claim strength                                                                              | High         |
-| OQ-9     | Is the salted commitment sufficient to defeat enumeration?                                                   | Privacy claim strength                                                                              | Medium       |
-| P2-Q1    | Is 90 d / 1 y the right retention split?                                                                     | Retention implementation                                                                            | Medium       |
-| P2-Q2    | Encrypt `amm_quote_json`, `quotes.*_raw`, `candidates_json`, `plan_json`?                                    | (same as OQ-8)                                                                                      | —            |
-| P2-Q3    | Does the transition trigger hold under real concurrency?                                                     | State-machine correctness                                                                           | High         |
-| P2-Q4    | Is `FOR UPDATE` on `rfq_participants` the right mutex for version allocation?                                | Quote revision correctness                                                                          | Medium       |
-| P2-Q5    | Populate `receipts.amm_baseline_evidence` in v1 or defer?                                                    | (depends on OQ-1)                                                                                   | —            |
-| P2-Q6    | Is concurrent MM inventory exposure in scope for v1?                                                         | MM over-commitment risk                                                                             | Medium       |
-| P2-Q7    | Is a permanently retained commitment salt acceptable, or is a keyed/renewable scheme required?               | Any claim of complete erasure; DF-008                                                               | Medium       |
-| P2-Q8    | Must `intent_commitments` be physically separated (schema/tablespace/host), or is logical separation enough? | Strength of the R3-02 retention guarantee; DF-009                                                   | Low          |
-| P2-Q9    | Should `baseline_reason` distinguish `QUOTE_PRIMITIVE_UNAVAILABLE` from `ACCRUAL_MODEL_UNAVAILABLE` in v1?   | Auditability of a refused route; DF-010                                                             | Low          |
+| ID        | Question                                                                                                     | Blocks                                                                                              | Severity     |
+| --------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------ |
+| **OQ-1**  | How is an exact, fee- and accrual-correct AMM quote obtained?                                                | **The split optimizer, the AMM baseline (C1), routing of any kind** — but **not** intent acceptance | **Critical** |
+| OQ-2      | Does a trader's wallet display SPL transfer amounts well enough for MM-only's guarantee to be meaningful?    | MM-only (C-B) product viability                                                                     | High         |
+| OQ-3      | Should MM-only (C-B) be enabled at all in v1?                                                                | Router feasible set (only once OQ-1 closes)                                                         | High         |
+| OQ-4      | Is SPL `approve` delegation preferable to MM co-signing?                                                     | Settlement latency design                                                                           | Medium       |
+| OQ-5      | Does the 1232-byte v0 limit hold for C-C across all four directions?                                         | C-C feasibility                                                                                     | Medium       |
+| OQ-6      | What happens if the market resolves between quote and submission?                                            | Failure taxonomy                                                                                    | Medium       |
+| OQ-7      | Can the AMM baseline become independently verifiable on-chain?                                               | The "we beat the AMM" claim                                                                         | High         |
+| OQ-8      | Must pre-settlement artifacts be encrypted at rest?                                                          | Privacy claim strength                                                                              | High         |
+| OQ-9      | Is the salted commitment sufficient to defeat enumeration?                                                   | Privacy claim strength                                                                              | Medium       |
+| P2-Q1     | Is 90 d / 1 y the right retention split?                                                                     | Retention implementation                                                                            | Medium       |
+| P2-Q2     | Encrypt `amm_quote_json`, `quotes.*_raw`, `candidates_json`, `plan_json`?                                    | (same as OQ-8)                                                                                      | —            |
+| P2-Q3     | Does the transition trigger hold under real concurrency?                                                     | State-machine correctness                                                                           | High         |
+| P2-Q4     | Is `FOR UPDATE` on `rfq_participants` the right mutex for version allocation?                                | Quote revision correctness                                                                          | Medium       |
+| P2-Q5     | Populate `receipts.amm_baseline_evidence` in v1 or defer?                                                    | (depends on OQ-1)                                                                                   | —            |
+| P2-Q6     | Is concurrent MM inventory exposure in scope for v1?                                                         | MM over-commitment risk                                                                             | Medium       |
+| P2-Q7     | Is a permanently retained commitment salt acceptable, or is a keyed/renewable scheme required?               | Any claim of complete erasure; DF-008                                                               | Medium       |
+| P2-Q8     | Must `intent_commitments` be physically separated (schema/tablespace/host), or is logical separation enough? | Strength of the R3-02 retention guarantee; DF-009                                                   | Low          |
+| P2-Q9     | Should `baseline_reason` distinguish `QUOTE_PRIMITIVE_UNAVAILABLE` from `ACCRUAL_MODEL_UNAVAILABLE` in v1?   | Auditability of a refused route; DF-010                                                             | Low          |
+| **OQ-10** | Is the E1–E12 prerequisite list **complete** for every composition (C-A/C-B/C-C) and every direction?        | Any claim that a failed settlement is attributable to a named prerequisite                          | **High**     |
+| **OQ-11** | Is the ATA rent figure (2,039,280 lamports) and the "only missing ATAs" predicate exact enough to disclose?  | The `INSUFFICIENT_TRADER_BALANCE` gate and the fee-preview disclosure                               | Medium       |
+| P2-Q10    | Should MM inventory be **reserved** across concurrent RFQs rather than checked point-in-time?                | `MM_INVENTORY_UNVERIFIED` accuracy; TD-14                                                           | Medium       |
 
 ---
 
@@ -233,6 +246,26 @@ trade sizes, brute-forcing plausible `(amount_raw, min_out_raw)` pairs is cheap.
 `intent_commitments.commitment_salt`. With the salt, the commitment binds without being enumerable
 **without the salt**.
 
+**R4-02 correction — a salt alone was not enough, and revision 4 changed the construction.** Hashing
+`(salt, amount_raw, min_out_raw)` directly into the published commitment still makes the digest an
+oracle **for anyone who obtains the salt** — and the salt is readable by the app role and the owning
+trader, so "obtains the salt" is not a hypothetical. The construction is now **two-level**
+(`08_PRIVACY_MODEL.md` §4.3.1 is the single authoritative definition):
+
+```
+amount_commitment = SHA-256("shroudx.intent.amount.v1" ‖ 0x00 ‖ intent_id ‖ 0x00 ‖ in_amount_raw ‖ 0x00 ‖ min_out_raw)
+commitment        = SHA-256("shroudx.intent.commitment.v1" ‖ 0x00 ‖ salt[32] ‖ 0x00 ‖ canonical_terms_json)
+```
+
+where `canonical_terms_json` contains the public terms plus the two **opaque digests**
+`amount_commitment` and `mm_allowlist_hash` — never the raw amounts. A verifier holding only the
+published commitment learns nothing about the amounts; a verifier holding the salt and the terms can
+recompute everything. The published digest is no longer an amount oracle **even with the salt**.
+
+**What the two-level form does not fix:** an attacker holding the salt **and** a candidate amount set
+can still confirm a guess, because the salt is not a key. The construction removes the _published-digest_
+oracle; it does not make the commitment a hiding scheme. TD-15 says so.
+
 **The salt's location and retention are themselves the R3-02 correction.** Revision 2 put the salt in
 `intent_secrets`, next to the ciphertext that the retention job deletes 90 days after the intent goes
 terminal — which would have destroyed the salt exactly when historical receipt verification needs
@@ -396,6 +429,98 @@ new table and a new write path on the hot route.
 
 **Blocked while open:** any claim that a refused route is **fully auditable from the database**. It is
 auditable from logs, and the coarse reason is stored; the prerequisite-level detail is not.
+
+---
+
+## OQ-10 — Is the E1–E12 prerequisite list complete for every composition and direction? (R4-08)
+
+**Severity: High. This blocks any claim that a refused or failed settlement is attributable to a
+named prerequisite.**
+
+**Why it is open.** Revision 4 extended the AMM eligibility list from E1–E8 to E1–E12 after finding
+that E5 counted two ATAs where `pm_amm::swap` requires three, that E4 was unconditionally required
+when the SDK passes `None` for a creator-swapper, and that four prerequisites (market PDA
+readability, MM inventory _balance_, fee-payer lamports, message size) were missing entirely
+(`13_DATABASE_DESIGN.md` §2.7.2, `ADR-0008` §2.1). The corrected list is derived from the canonical
+IDL (`src/idl/pm_amm.json`, 12 accounts for `swap`) and the SDK builder (`dist/index.js`
+`buildSwap`), not from prose.
+
+**What is still not proven.** Every row in the corrected list is a **source inspection** (`T1`).
+None of it has been executed against a live market. Specifically:
+
+1. **No transaction has been built, simulated or confirmed** — the devnet faucet is closed (TD-11), so
+   the "prerequisite holds ⟹ the instruction succeeds" direction is untested.
+2. **The list is derived for C-A and C-C.** C-B (MM-only) uses only SPL `transfer` instructions plus
+   memo, and its prerequisite set is a strict subset — but that has not been enumerated
+   instruction-by-instruction in a test.
+3. **Completeness is not provable by inspection alone.** A missed prerequisite is invisible until a
+   settlement fails for a reason no gate predicted. Only a devnet test matrix over
+   direction × composition, with each prerequisite deliberately broken, can support a completeness
+   claim.
+
+**Evidence required to close:** a devnet integration matrix (4 directions × 3 compositions = 12
+cells, `ADR-0004` §12.1) in which every prerequisite E1–E12 is individually violated and the
+resulting failure is the **typed reason code** rather than an on-chain error. Requires funded wallets
+(TD-11) and a selected RPC provider.
+
+**Current position:** the list is documented, corrected, and **explicitly labelled as source-inspected
+only**. `TESTING_STATUS.md` records the missing test matrix as outstanding, and no document claims the
+list is complete.
+
+**Blocked while open:** any statement of the form "SHROUDX refuses for exactly these reasons" and any
+completeness claim about failure attribution.
+
+---
+
+## OQ-11 — Is the ATA rent figure and the "only missing ATAs" predicate exact enough to disclose? (R4-08)
+
+**Severity: Medium. This affects a number shown to the trader in the fee preview and the
+`INSUFFICIENT_TRADER_BALANCE` gate.**
+
+**Why it is open.** E5 requires the trader to hold SOL for the associated token accounts that the
+settlement will create. Two values are involved and neither is verified against a live cluster:
+
+1. **The rent-exempt minimum per token account.** 2,039,280 lamports is computed from a 165-byte SPL
+   token account at 6,960 lamports/byte-year over 2 years. The formula is standard, but the actual
+   `getMinimumBalanceForRentExemption(165)` on the target cluster has **not been queried** — the value
+   is derived, not observed.
+2. **Which ATAs are actually missing.** The predicate must read `getMultipleAccountsInfo` for the
+   three derived ATAs and charge only for the nulls. A conservative implementation that always
+   assumes three overstates the requirement by up to 4,078,560 lamports and would refuse a trader who
+   can afford the transaction.
+
+**Evidence required to close:** a live `getMinimumBalanceForRentExemption(165)` read on the target
+cluster, recorded with its slot; plus a test that the gate charges for exactly the missing set (0, 1,
+2 or 3 accounts) against a real cluster state.
+
+**Current position:** the formula and the predicate are documented as **derived** in
+`ADR-0004` §7 and `13_DATABASE_DESIGN.md` §2.7.2, with the derivation shown. The number is not
+presented as a chain-verified constant.
+
+**Blocked while open:** quoting the trader an exact total-cost figure. The fee preview may state
+"up to three token accounts may be created at ≈0.00204 SOL each, only if they do not already exist"
+— it may not state a single exact number as fact.
+
+---
+
+## P2-Q10 — Should MM inventory be reserved across concurrent RFQs?
+
+**Why it is open.** E10 (`13_DATABASE_DESIGN.md` §2.7.2) checks that an MM's ATAs exist **and hold
+the required balance** at plan time. That is a point-in-time read, not a reservation. Two concurrent
+RFQs can both pass against the same MM balance; only one can settle, and the other aborts atomically
+inside the transaction.
+
+**Consequence, stated honestly:** no user funds are lost (the transaction reverts as a unit), but the
+trader's signature is spent on a settlement that could not succeed, and the failure surfaces as an
+on-chain revert rather than a routing rejection. Latency is wasted and the intent must be re-routed.
+
+**Current position:** out of scope for v1 (`TECHNICAL_DEBT.md` TD-14). Disclosed, not mitigated.
+
+**Evidence required to close:** an inventory-reservation design (a held-balance record per MM per
+market with an expiry), or an explicit decision to accept the failure mode with the disclosed
+consequence.
+
+**Blocked while open:** any claim that `MM_INVENTORY_UNVERIFIED` guarantees the MM can fill.
 
 ---
 

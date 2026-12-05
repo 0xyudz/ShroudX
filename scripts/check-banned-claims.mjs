@@ -53,6 +53,14 @@ const BASELINE_PATH = join(ROOT, "scripts", "banned-claims-baseline.json");
 /**
  * Each rule: a pattern, why it is banned, and the finding that banned it.
  * Patterns are matched per line; a line may match several rules.
+ *
+ * `unless` is a second pattern that CANCELS the hit on the same line. It exists because
+ * a rule that matches the bare claim also matches the withdrawal table that quotes the
+ * claim in order to retract it — and flagging retractions is how a gate trains its
+ * reviewers to run `--update` blind. `unless` must stay narrow: it recognises the small,
+ * fixed vocabulary of retraction ("withdrawn", "not called", "is false", "must not"), and
+ * a line that merely rewords the claim still hits. The `--self-test` asserts both
+ * directions: a retraction line is ignored AND an assertion line is caught.
  */
 const RULES = [
   {
@@ -107,6 +115,39 @@ const RULES = [
     pattern: /independently verifiable on-chain|provably optimal/i,
     why: "Both withdrawn: the baseline needs reserves/l_eff/slot/program version bound to the receipt (OQ-7), and optimality holds only over an enumerated candidate set under a tested concavity precondition (ADR-0008 §5.2).",
   },
+  {
+    id: "B-11",
+    pattern: /salt[^.\n]{0,40}never leaves the platform|never leaves the platform[^.\n]{0,40}salt/i,
+    unless: /withdraw|is false|no longer|corrected|must not|not the claim|was wrong/i,
+    why: "Withdrawn by R4-06: GET /api/v1/intents/:id/commitment returns the salt to the owning trader, so it does leave the platform. The correct statement is 'never on-chain, never in a receipt, never to an MM; returned only to the owner and the audited service role' (08 §4.3.7, D-037).",
+  },
+  {
+    id: "B-12",
+    pattern: /\banonymis(e|ed|es|ing|ation)\b|\banonymiz(e|ed|es|ing|ation)\b/i,
+    unless:
+      /\bnot\b|\bnever\b|\bno\b|\bwithout\b|false|withdrawn|distinguish|rather than|instead of|is why|neither|nor\b|may not|must not|cannot|prohibit/i,
+    why: "Withdrawn by R4-10: owner_user_id survives every purge and wallet_links.address retains the address, so the account->wallet->intent chain is never broken. The operation is field-level redaction, not anonymisation (ADR-0006 §3.2.1, D-039).",
+  },
+  {
+    id: "B-13",
+    pattern:
+      /every field in (a |the )?receipts? is (readable|observable|verifiable) (from|on) (the )?chain|receipt fields are all on-chain/i,
+    unless: /withdraw|is false|no longer|corrected|must not|not the claim|was wrong/i,
+    why: "Withdrawn by R4-07: amm_baseline_out_raw, price_improvement_raw and improvement_bps describe a counterfactual that appears in no transaction. They are SHROUDX-COMPUTED, not chain-observable (ADR-0006 §3.7.2, D-038).",
+  },
+  {
+    id: "B-14",
+    pattern:
+      /trader can create (both|two) (YES and NO )?ATAs|two ATAs? (are|is) (required|needed)/i,
+    unless: /not\b|three|never|false|withdrawn|corrected|instead|wrong/i,
+    why: "Corrected by R4-08: pm_amm::swap declares user_collateral, user_yes AND user_no, each owned by the signer, so up to THREE ATAs may need creating. E5 is also conditional on which ATAs are actually missing (13 §2.7.2, ADR-0008 §2.1).",
+  },
+  {
+    id: "B-15",
+    pattern: /baseline[^.\n]{0,40}independently verifiable(?!.{0,20}(false|withdrawn|until))/i,
+    unless: /\bnot\b|\bnever\b|false|withdrawn|cannot|until|stays|remains|\?|\bCan\b|\bwhether\b/i,
+    why: "baselineIndependentlyVerifiable must stay false until an evidence artifact is bound to the receipt and a third party can recompute it (OQ-7, D-038). Asserting it without the 'false/withdrawn/until' qualifier is an overclaim.",
+  },
 ];
 
 /**
@@ -155,6 +196,7 @@ function scanText(text, label) {
   for (let i = 0; i < lines.length; i++) {
     for (const rule of RULES) {
       if (!rule.pattern.test(lines[i])) continue;
+      if (rule.unless && rule.unless.test(lines[i])) continue;
       hits.push({
         file: label,
         line: i + 1,
@@ -247,6 +289,64 @@ if (SELF_TEST) {
       text: '| W-009 | "Quoting uses vendored quoteSwap helpers." | withdrawn |',
       rule: "B-05",
     },
+    {
+      name: "salt never leaves the platform (R4-06)",
+      text: "The commitment salt is never published and never leaves the platform.",
+      rule: "B-11",
+    },
+    {
+      name: "anonymisation claim (R4-10)",
+      text: "The owner_wallet purge anonymises the trader's history.",
+      rule: "B-12",
+    },
+    {
+      name: "receipt fields all on-chain (R4-07)",
+      text: "Every field in a receipt is readable from the chain, including the baseline.",
+      rule: "B-13",
+    },
+    {
+      name: "two-ATA prerequisite (R4-08)",
+      text: "E5 requires the trader can create both ATAs, one YES and one NO.",
+      rule: "B-14",
+    },
+    {
+      name: "baseline independently verifiable (R4-07)",
+      text: "The AMM baseline is independently verifiable on-chain.",
+      rule: "B-15",
+    },
+  ];
+
+  // The `unless` guard must NOT swallow a real assertion. These are the same claims with
+  // no retraction vocabulary, so every one must still be caught. Without this half the
+  // guard could be widened until the gate is decorative and every fixture would still pass.
+  const mustStillHit = [
+    { text: "The salt never leaves the platform, by design.", rule: "B-11" },
+    { text: "We anonymise all trader data after settlement.", rule: "B-12" },
+    { text: "Receipt fields are all on-chain and anyone can check them.", rule: "B-13" },
+    { text: "Two ATAs are required for every AMM leg.", rule: "B-14" },
+    { text: "The baseline is independently verifiable by any third party.", rule: "B-15" },
+  ];
+
+  // And the retraction direction: the withdrawal sentences that appear in the corrected
+  // documents must NOT be reported, or the gate would fail on its own fix notes.
+  const mustNotHit = [
+    {
+      text: 'the salt "is never published and never leaves the platform" — withdrawn.',
+      rule: "B-11",
+    },
+    {
+      text: "it is the whole answer, and it is why the purge is not called anonymisation:",
+      rule: "B-12",
+    },
+    { text: "No document may describe this purge as anonymisation, and none does.", rule: "B-12" },
+    {
+      text: '### 9.2 The baseline is **not** currently "independently verifiable on-chain"',
+      rule: "B-15",
+    },
+    {
+      text: "- The baseline is not yet independently verifiable (§9.2), so the strongest current claim is",
+      rule: "B-15",
+    },
   ];
 
   let pass = 0;
@@ -265,6 +365,26 @@ if (SELF_TEST) {
     check(
       got.includes(f.rule),
       `matcher catches: ${f.name}`.padEnd(56),
+      `rules=${got.join(",") || "none"}`,
+    );
+  }
+
+  // 1b. The `unless` guard must not be able to swallow a genuine assertion.
+  for (const f of mustStillHit) {
+    const got = scanText(f.text, "fixture").map((h) => h.rule);
+    check(
+      got.includes(f.rule),
+      `guard does not swallow an assertion: ${f.rule}`.padEnd(56),
+      `rules=${got.join(",") || "none"}`,
+    );
+  }
+
+  // 1c. Retraction text must not be reported, or the gate fails on its own fix notes.
+  for (const f of mustNotHit) {
+    const got = scanText(f.text, "fixture").map((h) => h.rule);
+    check(
+      !got.includes(f.rule),
+      `retraction is not a violation: ${f.rule}`.padEnd(56),
       `rules=${got.join(",") || "none"}`,
     );
   }

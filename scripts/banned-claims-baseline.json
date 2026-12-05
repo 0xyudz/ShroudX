@@ -91,6 +91,13 @@
     "reason": "changelog record: a revision-3 Added/Changed/Fixed/Removed entry naming what was removed or withdrawn"
   },
   {
+    "file": "CHANGELOG.md",
+    "rule": "B-15",
+    "text": "- The claims \"provably optimal routing\", \"the AMM baseline is independently verifiable on-chain\",",
+    "hash": "6f0b289436aa7d5c",
+    "reason": "Revision 4 changelog entry listing the two claims this release WITHDRAWS. The line is the retraction, not an assertion: it appears under 'Withdrawn claims'. Kept in the baseline because a changelog must be able to name what it retracted, and because the self-test's `unless` guard cannot see the surrounding heading."
+  },
+  {
     "file": "docs/01_EXISTING_ARCHITECTURE.md",
     "rule": "B-05",
     "text": "| Exact quotes (6 directions)  | **none shipped** — must be built (OQ-1)                               | no `quoteSwap`/`marketState` exists; see §4.1 |",
@@ -282,7 +289,7 @@
   {
     "file": "docs/13_DATABASE_DESIGN.md",
     "rule": "B-05",
-    "text": "| E7  | **An exact, fee- and accrual-correct quote can be computed**                     | `PredictPort.quoteSwap` — **not implemented, OQ-1**            | `AMM_BASELINE_REQUIRED`       |",
+    "text": "| E7  | **An exact, fee- and accrual-correct quote can be computed**                                    | `PredictPort.quoteSwap` — **not implemented, OQ-1**            | `AMM_BASELINE_REQUIRED`      ",
     "hash": "ac3ce72785af8c10",
     "reason": "prerequisite table row E7: names `PredictPort.quoteSwap` as the dependency that is NOT IMPLEMENTED (OQ-1), which is exactly why the AMM leg is conditional"
   },
@@ -299,6 +306,20 @@
     "text": "independently verifiable on-chain.",
     "hash": "3af1eb7c9f24648e",
     "reason": "states the platform may NOT claim the baseline is independently verifiable on-chain until `amm_baseline_evidence` is populated and hash-committed in the memo"
+  },
+  {
+    "file": "docs/13_DATABASE_DESIGN.md",
+    "rule": "B-11",
+    "text": "| **R4-06** | \"Salt never leaves the platform\" contradicted `GET /api/intents/:id/commitment` (see `08` §4.3 and ADR-0006 §5.1.1)                                         | ADR-0006 §5.1.1      |",
+    "hash": "df974da13fd23d88",
+    "reason": "R4-06 findings table row in the document header. It quotes the withdrawn wording in order to record that it contradicted the commitment endpoint. A findings table that cannot name the defect it fixes would be unable to describe the fix."
+  },
+  {
+    "file": "docs/13_DATABASE_DESIGN.md",
+    "rule": "B-12",
+    "text": "| **R4-10** | Purging `owner_wallet` was described as anonymisation while `wallet_links`, `auth_nonces` and `owner_user_id` retain the linkage                              | ADR-0006 §3.2, §3.2.1 |",
+    "hash": "b964189467b8cb18",
+    "reason": "R4-10 findings table row in the document header. It states that the purge WAS described as anonymisation and corrects it to the accurate operation. This is the correction itself; the baseline entry records the review, not a permission."
   },
   {
     "file": "docs/14_API_SPECIFICATION.md",
@@ -525,6 +546,13 @@
     "reason": "traceability row: names the review finding and the document(s) that resolve it; the phrase is the finding, not an assertion"
   },
   {
+    "file": "docs/24_TRACEABILITY_MATRIX.md",
+    "rule": "B-15",
+    "text": "2. **\"The baseline is independently verifiable on-chain\"** → the receipt records what the platform",
+    "hash": "56874e5b26d1ec34",
+    "reason": "Traceability-matrix row recording that the baseline-verifiability claim is withdrawn and pointing at the receipt limitation. The matrix's purpose is to show a withdrawn claim is tracked to its replacement; removing the phrase would erase the trace."
+  },
+  {
     "file": "docs/25_OPEN_QUESTIONS.md",
     "rule": "B-01",
     "text": "| 3   | **OQ-9** corrected the salt's location from `intent_secrets.commitment_salt` to `intent_commitments.commitment_salt`, and added the permanent-retention residual (R3-02)                        ",
@@ -733,6 +761,34 @@
     "text": "- **Not** that the AMM baseline is independently verifiable on-chain. It is not, until",
     "hash": "7a14381efa9dc454",
     "reason": "explicit non-claim list (\"What this revision does NOT claim\"): the line begins \"Not that …\" and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial"
+  },
+  {
+    "file": "docs/28_REVISION_4_REPORT.md",
+    "rule": "B-06",
+    "text": "- **Not** that the AMM is always available. Availability is conditional on E1–E12, and **E7 fails",
+    "hash": "e24110ee8a32f3f9",
+    "reason": "explicit non-claim list (§7 'What this revision does NOT claim'): the line begins '- **Not** that …' and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial, not an assertion"
+  },
+  {
+    "file": "docs/28_REVISION_4_REPORT.md",
+    "rule": "B-07",
+    "text": "- **Not** that the AMM is in every trade. An MM-only plan contains no `pm_amm::swap`, and with no",
+    "hash": "817937ea927c425a",
+    "reason": "explicit non-claim list (§7 'What this revision does NOT claim'): the line begins '- **Not** that …' and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial, not an assertion"
+  },
+  {
+    "file": "docs/28_REVISION_4_REPORT.md",
+    "rule": "B-08",
+    "text": "- **Not** that the system is anonymous, untraceable, fully confidential, or trustless. Settlement is",
+    "hash": "415776d6aa150262",
+    "reason": "explicit non-claim list (§7 'What this revision does NOT claim'): the line begins '- **Not** that …' and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial, not an assertion"
+  },
+  {
+    "file": "docs/28_REVISION_4_REPORT.md",
+    "rule": "B-10",
+    "text": "- **Not** that the router is provably optimal. Optimality holds only over an enumerated candidate set,",
+    "hash": "66f03bf4585575c3",
+    "reason": "explicit non-claim list (§7 'What this revision does NOT claim'): the line begins '- **Not** that …' and states a claim the revision refuses to make, so the withdrawn phrase is the object of a denial, not an assertion"
   },
   {
     "file": "docs/adr/ADR-0004-settlement-composition.md",
