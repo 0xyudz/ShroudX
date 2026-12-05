@@ -261,10 +261,16 @@ Every count quoted elsewhere in these documents is the number printed by **that*
 working tree.
 
 The **final** clone run, after the second review pass corrected the evidence-tier defect and the
-overstated compiled-coverage claims (commit `b4af604`, 6 commits, 71 tracked files), repeated the
-same sequence and printed identical counts — `48 passed, 0 failed`, `9/9` controls, `22 passed
-(22)`, `exit 0`. Both runs are real; the second is the one that matches the tree being presented
-for review.
+overstated compiled-coverage claims, repeated the same sequence and printed identical counts —
+`48 passed, 0 failed`, `9/9` controls, `22 passed (22)`, `exit 0`. Both runs are real; the second is
+the one that matches the tree being presented for review.
+
+**On citing a commit hash here.** These documents deliberately do **not** pin the final run to a
+hash. A commit that records "verified at `<hash>`" changes the tree and therefore changes the hash,
+so any pinned value is stale the moment it is written — and re-pinning it recurses forever. What is
+claimed instead is checkable: the tree at `HEAD` of `main` (6 commits, 71 tracked files) is the one
+that was cloned, installed with `--frozen-lockfile`, and verified. The counts above are what that
+run printed. A reviewer reproduces it with the three commands in `TESTING_STATUS.md` §6.
 
 The revision-1 clean-room run **caught a real defect** that the working tree did not reveal: a
 document edited after the last format pass was committed unformatted, so `format:check` failed on
