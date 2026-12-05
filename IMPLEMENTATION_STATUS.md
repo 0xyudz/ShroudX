@@ -268,7 +268,7 @@ the one that matches the tree being presented for review.
 **On citing a commit hash here.** These documents deliberately do **not** pin the final run to a
 hash. A commit that records "verified at `<hash>`" changes the tree and therefore changes the hash,
 so any pinned value is stale the moment it is written — and re-pinning it recurses forever. What is
-claimed instead is checkable: the tree at `HEAD` of `main` (6 commits, 71 tracked files) is the one
+claimed instead is checkable: the tree at `HEAD` of `main` (71 tracked files) is the one
 that was cloned, installed with `--frozen-lockfile`, and verified. The counts above are what that
 run printed. A reviewer reproduces it with the three commands in `TESTING_STATUS.md` §6.
 

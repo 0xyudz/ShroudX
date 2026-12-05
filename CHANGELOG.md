@@ -156,9 +156,9 @@ deployed release.
 
 ### Known issues / not done
 
-- ~~No git repository~~ **RESOLVED.** Git initialised, 6 commits on `main`; a fresh clone of `HEAD`
-  passes `pnpm run verify` end to end. Remaining gap: no remote, so GitHub Actions has never run.
-  **(B4)**
+- ~~No git repository~~ **RESOLVED.** Git initialised with a linear history on `main`; a fresh clone
+  of `HEAD` passes `pnpm run verify` end to end. Remaining gap: no remote, so GitHub Actions has
+  never run. **(B4)**
 - **ADR-0004 and ADR-0008 are unapproved.** No settlement or routing code may be written. (B1, B2)
 - **P2 database schema is unapproved.** No DDL, no migrations, no `drizzle/0000_init.sql`. (B3)
 - **No exact AMM quote primitive exists** (OQ-1). `@pm-amm/sdk` 0.2.0 ships only
