@@ -1,0 +1,29 @@
+# Normalize all text files to LF in the repository, regardless of the host OS.
+# Prettier enforces `endOfLine: "lf"`, so a CRLF checkout would fail
+# `pnpm run format:check` on a fresh clone. This is the single source of truth
+# for line endings; do not rely on a developer's core.autocrlf setting.
+* text=auto eol=lf
+
+# Explicit: these are always text, never binary-sniffed.
+*.md    text eol=lf
+*.ts    text eol=lf
+*.mts   text eol=lf
+*.mjs   text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.sql   text eol=lf
+*.example text eol=lf
+
+# Binary artifacts must never be line-ending converted.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+*.pdf   binary
+
+# pnpm lockfile: keep byte-exact so `--frozen-lockfile` is reproducible.
+pnpm-lock.yaml text eol=lf

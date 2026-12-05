@@ -1,0 +1,51 @@
+{
+  "name": "shroudx",
+  "version": "0.0.0",
+  "private": true,
+  "description": "ShroudX - private intent execution layer for PREDICT pm-AMM (working codename)",
+  "license": "MIT",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "verify": "pnpm run verify:deps && pnpm run verify:schema && pnpm run verify:audit && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test",
+    "verify:deps": "node scripts/verify-deps.mjs",
+    "verify:schema": "node scripts/validate-schema.mjs",
+    "verify:audit": "node scripts/audit-deps.mjs",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "verify:audit:negtest": "node scripts/audit-deps.negtest.mjs",
+    "verify:eol": "node scripts/check-index-eol.mjs"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ],
+    "overrides": {
+      "toml": "^5.0.1",
+      "uuid": "^11.1.1",
+      "stream-json": "^3.6.0"
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^9.18.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vite": "8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "type": "module"
+}

@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Every gate required by docs/10_FEATURE_ACCEPTANCE_CRITERIA.md §"Cross-cutting delivery gates".
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # R1: lockfile must be authoritative.
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # R2/R3/R4/R5: single web3.js copy, v1 line, no @solana/kit, pinned PREDICT SDK.
+      - name: Dependency constraints
+        run: pnpm run verify:deps
+
+      # P2: the DDL in docs/13_DATABASE_DESIGN.md must apply to a real Postgres
+      # engine in document order, and its invariants must behave as documented.
+      - name: Schema validation (PGlite)
+        run: pnpm run verify:schema
+
+      - name: Format check
+        run: pnpm run format:check
+
+      - name: Lint (includes import-boundary rules)
+        run: pnpm run lint
+
+      - name: Type check
+        run: pnpm run typecheck
+
+      - name: Unit + integration tests
+        run: pnpm run test
+
+      # R5 (audit gate). Fails on any critical, or any high not explicitly
+      # allowlisted with a reason + review date. Fails closed if it cannot run.
+      - name: Dependency audit
+        run: pnpm run verify:audit
+
+      # Secret scanning: no private key material may ever be committed.
+      - name: Secret scan
+        run: node scripts/scan-secrets.mjs

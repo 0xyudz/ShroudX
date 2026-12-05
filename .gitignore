@@ -1,0 +1,25 @@
+node_modules/
+dist/
+build/
+.next/
+coverage/
+.scratch/
+*.tsbuildinfo
+
+# Secrets — never commit. Only .env.example is tracked.
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Local wallets / keys (devnet burner wallets included)
+*.json.key
+devnet-wallet*.json
+**/keypair*.json
+
+.DS_Store
+Thumbs.db

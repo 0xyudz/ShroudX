@@ -1,0 +1,13 @@
+# Generated files are never hand-edited, so formatting them is meaningless and
+# causes churn: every `pnpm install` rewrites pnpm-lock.yaml in pnpm's own style,
+# which then fails `prettier --check`. Excluding it keeps `format:check` honest
+# about files humans actually maintain.
+pnpm-lock.yaml
+
+# Build and coverage output
+dist/
+coverage/
+*.tsbuildinfo
+
+# Scratch space for throwaway investigation scripts (gitignored, never shipped)
+.scratch/
