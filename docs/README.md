@@ -3,9 +3,11 @@
 Codename only. The product name has **not** been approved.
 
 **Status: Phase 0–3 complete; Phase 2 (architecture) revised four times in response to review
-(revision 3, revision 4, then the revision 5 independent validation). No implementation code has been
-written.** Implementation begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md`
-§6). **No document in this repository is `APPROVED`** — see `26_DECISION_LOG.md` §5.
+(revision 3, revision 4, then the revision 5 independent validation), and revision 6 added the first
+implementation code — a commitment library and an AMM quote engine — plus a real-PostgreSQL
+verification path. That code is **unapproved** and reaches `T2`/`T3` only.** Implementation of the
+trading path still begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6).
+**No document in this repository is `APPROVED`** — see `26_DECISION_LOG.md` §5.
 
 ## Phase 0 — Audit
 
@@ -51,7 +53,29 @@ written.** Implementation begins only after architecture approval (see `19_IMPLE
 | `22_P2_REVIEW_PACKAGE.md`      | **P2 approval request** — DDL, relationships, constraints, migration              |
 | `23_SPONSOR_REQUIREMENTS.md`   | **Verified sponsor bounty text** — the citation for every sponsor-driven decision |
 
-## Review response (revision 5 — current)
+## Review response (revision 6 — current)
+
+Revision 6 is a **bounded implementation revision**. It converts Revision 5's findings into committed,
+gated artifacts: it repairs the commitment specification and implements it, wires every CI gate, ships a
+production AMM quote engine, and establishes a real-PostgreSQL verification path. It is not a design
+change — **no ADR was approved, no open question was closed, and no evidence tier was promoted past
+`T2`.**
+
+| Doc                                                   | Contents                                                                                                                                                                                                         |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `34_COMMITMENT_CANONICALIZATION_REPAIR.md`            | **Start here for the commitment.** The explicit ten-point canonicalization analysis, why the formula wins over the published vector, the four outer/inner combinations, and D-044 as `PROPOSED — PENDING REVIEW` |
+| `35_SALT_LIFECYCLE_AND_ACCESS_CONTROL.md`             | The salt's life: created, read by 3 of 9 readers, never deleted, three independent retention mechanisms, and N-11                                                                                                |
+| `36_CI_ENFORCEMENT_AND_NEGATIVE_CONTROLS.md`          | The 17-gate inventory, the 83 negative controls, the R5-blindness reproduction, and what CI does **not** establish                                                                                               |
+| `37_PREDICT_AMM_QUOTE_ENGINE_IMPLEMENTATION.md`       | The bit-exact engine: `I80F48`, the math, both LUTs, six directions, both solvers, accrual, the 18-mutant table, and why the entry point is `quoteAmmSwap`                                                       |
+| `38_POSTGRESQL_RUNTIME_AND_CONCURRENCY_VALIDATION.md` | The real PostgreSQL **19.0** record: 20/20 assertions, 5/5 controls, the lock-blocking finding, the PGlite contrast table, and the honest-status table                                                           |
+
+**Revision 6 closed no open question and approved nothing.** OQ-1 stays **open** — the engine matches the
+pinned **source**, not the deployed BPF, whose bytecode differs between devnet and mainnet. OQ-12 stays
+**open** because D-044 is a proposal awaiting review. **CI was not observed on the final SHA**
+(`CI NOT VERIFIED ON FINAL SHA`). Two debts were added or narrowed: **TD-24** (no AEAD, no Ed25519) is
+new; TD-21, TD-22 and TD-23 are narrowed without being closed.
+
+## Review response (revision 5 — retained for provenance)
 
 Revision 5 is an **independent validation** of the revision-4 design against the real PREDICT pm-AMM
 program, a PostgreSQL runtime, and the CI harness. It changes no design and approves nothing. Read the
@@ -64,15 +88,20 @@ report first, then the workstream it points at.
 | `30_SETTLEMENT_FEASIBILITY.md`              | **Workstream B.** 12-account `swap` graph, one signer, three signer-owned ATAs, two-signer message compiled (`E2`), delegate path; `E3`/`E4` blocked on an unfunded wallet  |
 | `31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` | **Workstream D.** R5-D-01 (the golden vector contradicts the formula), R5-D-02 (salt matrix is prose), R5-D-03 (the gate is blind to the inner digests); **OQ-12**          |
 | `32_CI_AND_EVIDENCE_AUDIT.md`               | **Workstream E.** Gate inventory, observed fail-closed behaviour, R5-E-01 (three gates unwired) and R5-E-02 (`verify:eol` is vacuous in CI)                                 |
-| `24_TRACEABILITY_MATRIX.md`                 | Every finding → the doc that resolves it, with a tier. **125 rows**; the R5 rows are in §4.2                                                                                |
+| `24_TRACEABILITY_MATRIX.md`                 | Every finding → the doc that resolves it, with a tier. The R5 rows are in §4.2 and the R6 rows in §4.3                                                                      |
 | `25_OPEN_QUESTIONS.md`                      | OQ-1…OQ-12, P2-Q1…P2-Q10 — what is undecided, what evidence closes it, what is blocked while it stays open                                                                  |
-| `26_DECISION_LOG.md`                        | D-001…D-043, W-001…W-024 (withdrawn claims, kept so they cannot return), DF-001…DF-013 (deferrals), process rule 10                                                         |
+| `26_DECISION_LOG.md`                        | D-001…D-044, W-001…W-024 (withdrawn claims, kept so they cannot return), DF-001…DF-013 (deferrals), process rule 10                                                         |
 
 **Revision 5 closed no open question, promoted no evidence tier, and submitted no transaction.** The
 headline is deliberately mixed: Approach A is **bit-exact in a harness** (40/40) but has **no production
 port**; the settlement graph is confirmed at `E1`/`E2` but `E3`/`E4` are blocked; **PostgreSQL is
 `BLOCKED`** (PGlite only); the commitment specification has **three recorded defects**; and three CI
 gates are unwired. **OQ-1 is resolved in principle, not closed. OQ-12 is open. Nothing is `APPROVED`.**
+
+> **Superseded in part by revision 6.** The "no production port" and "PostgreSQL `BLOCKED`" statements
+> are historical: Revision 6 ships a port and ran a real PostgreSQL 19.0 server. The three CI gates are
+> wired. **What did not change: OQ-1 and OQ-12 remain open, nothing is approved, and no `E3`/`E4`
+> evidence exists.** See the Revision 6 section above.
 
 ## Review response (revision 4 — retained for provenance)
 

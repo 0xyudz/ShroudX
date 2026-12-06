@@ -260,31 +260,51 @@ commitment_salt    = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1
 Derived values — **these exact strings must appear in every implementation's test suite**:
 
 ```
-amount_commitment  = 03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93
-mm_allowlist_hash  = c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984
+amount_commitment  = 7d2e74d9b5d89d65460f8e513666626525ff2831d4e02fdd9a13e603ff8b00f7
+mm_allowlist_hash  = f0cb2e7040964b2338612ab089194dca3271600b8eab5a1abd6bf25264f8df1e
 
 canonical_terms_json =
-{"domain":"shroudx.intent.commitment.v1","intent_id":"00000000-0000-0000-0000-0000000000b9","market_id":"1","outcome":"yes","side":"buy","expires_at":"2027-01-01T00:00:00Z","amount_commitment":"03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93","mm_allowlist_hash":"c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984"}
+{"domain":"shroudx.intent.commitment.v1","intent_id":"00000000-0000-0000-0000-0000000000b9","market_id":"1","outcome":"yes","side":"buy","expires_at":"2027-01-01T00:00:00Z","amount_commitment":"7d2e74d9b5d89d65460f8e513666626525ff2831d4e02fdd9a13e603ff8b00f7","mm_allowlist_hash":"f0cb2e7040964b2338612ab089194dca3271600b8eab5a1abd6bf25264f8df1e"}
 
-commitment         = d9218c851affbd345e981c5a7c8eca885f38e336ca9b330c14827c139db3d8f5
+commitment         = fc40892aed0bf932806cdd9f0d7f3f893e2e622ed6ba3d69c4567ba12b4d1ba0
 preimage length    = 409 bytes
 ```
 
-**Evidence status of this vector:** `T3`. The validator recomputes it from the eight fields and
-asserts equality with `d9218c85…` (`scripts/validate-schema.mjs`, assertion "R4-02: golden vector
-reproduces"), and negative control N-29 shows the assertion fails when the retained preimage stops
-being bound to the retained digests. It is **not** `E2` — no on-chain transaction has carried it.
+**Evidence status of this vector:** `T3`. The validator recomputes it from the eight fields and asserts
+equality with `fc40892a…` (`scripts/validate-schema.mjs`, assertion "R4-02: golden vector reproduces"),
+and negative control N-29 shows the assertion fails when the retained preimage stops being bound to the
+retained digests. It is **not** `E2` — no on-chain transaction has carried it.
 
-> **R5-D-01 erratum (Revision 5, 2026-12-06).** The two inner digests above are **not** the output of
-> the §4.3.1 formula as written. They reproduce only when the field separator is `0x7c` (`|`); §4.3.1
-> mandates `0x00`. The outer digest `d9218c85…` reproduces only because it is computed over these
-> published inner values; the outer digest over the **formula-derived** inners is
-> `fc40892aed0bf932806cdd9f0d7f3f893e2e622ed6ba3d69c4567ba12b4d1ba0`. The vector therefore mixes two
-> separator conventions and must **not** be used as a test oracle until the contradiction is resolved.
-> The formula and the published constants were deliberately left unchanged in this revision: choosing
-> which side to correct changes `D-036`, the validator fixtures and the database seed rows, and is a
-> reviewed decision. See `31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` §2 (the defect) and §3 (the gate
-> blind spot that let it pass).
+> **R6 canonicalization decision — `PROPOSED — PENDING REVIEW` (2026-12-07).** The values above
+> supersede the previously published ones. The **formula wins**: every preimage boundary uses `0x00`,
+> and the vector is now fully self-consistent — each inner digest is the output of the §4.3.1 formula
+> as written, and the outer digest is computed over those derived inners.
+>
+> This is **not** an approved change. It alters `D-036`, the validator fixtures and the database seed
+> rows, so it requires review before anything depends on it. The full reasoning — including why the
+> published `0x7c` values are retained as a **labelled historical regression fixture** rather than
+> deleted — is in `34_COMMITMENT_CANONICALIZATION_REPAIR.md` §3.
+>
+> The three superseded values, and the exact preimage that reproduces each:
+>
+> | Artifact                      | Reproducing preimage                          |
+> | ----------------------------- | --------------------------------------------- |
+> | `03029808…` amount commitment | inner amount, `0x7c` at every inner boundary  |
+> | `c35cc6be…` allowlist hash    | inner allowlist, `0x7c` before the joined ids |
+> | `d9218c85…` outer commitment  | **outer `0x00` over those two `0x7c` inners** |
+>
+> The third row is the R5-D-01 trap, now stated exactly. `d9218c85…` is a **mixed** artifact: a correct
+> outer preimage over defective inner digests. It is _not_ uniformly "the `0x7c` variant", and the
+> earlier erratum below described it imprecisely. It is what a caller obtains by fixing the outer rule
+> and forgetting the inner ones, which is why the repaired gate must reject it.
+
+> **R5-D-01 erratum (Revision 5, 2026-12-06) — retained for the record, superseded by the R6 note
+> above.** The two inner digests originally published here were **not** the output of the §4.3.1
+> formula as written; they reproduced only when the field separator was `0x7c` (`|`), while §4.3.1
+> mandates `0x00`. The formula and the published constants were deliberately left unchanged in
+> Revision 5: choosing which side to correct changes `D-036`, the validator fixtures and the database
+> seed rows, and is a reviewed decision. See `31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` §2 (the
+> defect) and §3 (the gate blind spot that let it pass).
 
 #### 4.3.6 What must survive retention, and what does not
 

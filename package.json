@@ -9,7 +9,7 @@
     "node": ">=22 <25"
   },
   "scripts": {
-    "verify": "pnpm run verify:deps && pnpm run verify:schema && pnpm run verify:schema:negtest && pnpm run verify:audit && pnpm run verify:claims && pnpm run verify:claims:negtest && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test",
+    "verify": "pnpm run verify:deps && pnpm run verify:schema && pnpm run verify:schema:negtest && pnpm run verify:audit && pnpm run verify:audit:negtest && pnpm run verify:claims && pnpm run verify:claims:negtest && pnpm run verify:claims:selftest && pnpm run verify:commitment:negtest && pnpm run verify:commitment-gate:negtest && pnpm run verify:quote:negtest && pnpm run verify:eol && pnpm run verify:eol:negtest && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test",
     "verify:deps": "node scripts/verify-deps.mjs",
     "verify:schema": "node scripts/validate-schema.mjs",
     "verify:schema:negtest": "node scripts/validate-schema.negtest.mjs",
@@ -28,7 +28,13 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "verify:audit:negtest": "node scripts/audit-deps.negtest.mjs",
-    "verify:eol": "node scripts/check-index-eol.mjs"
+    "verify:eol": "node scripts/check-index-eol.mjs",
+    "verify:commitment:negtest": "node scripts/verify-commitment.negtest.mjs",
+    "verify:commitment-gate:negtest": "node scripts/verify-commitment-gate.negtest.mjs",
+    "verify:quote:negtest": "node scripts/verify-quote-engine.negtest.mjs",
+    "verify:eol:negtest": "node scripts/check-index-eol.negtest.mjs",
+    "verify:pg": "node scripts/verify-real-postgres.mjs",
+    "verify:pg:negtest": "node scripts/verify-real-postgres.negtest.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -46,6 +52,7 @@
     "@types/node": "^22.10.0",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.18.0",
+    "pg": "^8.23.1",
     "prettier": "^3.4.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",

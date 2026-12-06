@@ -1,8 +1,16 @@
 # ADR-0003 — Postgres semantics via PGlite locally, managed Postgres in production
 
-**Status:** **ADOPTED (pending review) — NOT APPROVED.** Used by the validator and the test suite;
-production PostgreSQL is unverified (TD-1, TD-20); awaiting review.
+**Status:** **ADOPTED (pending review) - NOT APPROVED.** Used by the validator and the test suite;
+production PostgreSQL is **partially verified**: a real PostgreSQL **19.0** server executed the schema
+in revision 6 (23/23 blocks, 20/20 assertions, 5/5 controls — `docs/38`), but concurrency is one bounded
+interleaving and there is still no migration file (TD-16, TD-20, TD-22); awaiting review.
 **Date:** 2026-12-05
+**Revision 6 note (2026-12-07):** the Context below records that no PostgreSQL server is installed. That
+remains true of the _system_, but a real server was obtained as an npm binary package
+(`@embedded-postgres/windows-x64`, beta packaging) and used for verification. The decision itself is
+unchanged: PGlite stays the default local engine because it needs no server, and **PGlite success is
+never reported as PostgreSQL verification**. The two engines are independent and both must agree; only
+PGlite runs in `pnpm run verify`.
 
 ## Context
 

@@ -1,14 +1,53 @@
 # TESTING_STATUS.md
 
-**Last updated:** 2026-12-06 (revision 5 — independent validation)
-**Test runner:** Vitest **5.1.2** · **Result:** 22 passed / 22 (1 file)
+**Last updated:** 2026-12-07 (revision 6 — bounded implementation revision)
+**Test runner:** Vitest **5.1.2** · **Result:** 307 passed / 307 (6 files)
 **Command:** `pnpm run test`
-**Schema gates:** `node scripts/validate-schema.mjs` → **119 passed, 0 failed** (PGlite 0.6.1 —
+**Schema gates:** `node scripts/validate-schema.mjs` → **124 passed, 0 failed** (PGlite 0.6.1 —
 **not PostgreSQL**);
 `node scripts/validate-schema.negtest.mjs` → **31/31 controls behaved correctly**
-**Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **48 files, 155 baselined, 0 new, 0 stale**;
+**Real-PostgreSQL gate:** `node scripts/verify-real-postgres.mjs` → **20/20 assertions**, 5/5 controls
+(PostgreSQL **19.0**; opt-in, needs a server — **not** part of `pnpm run verify`)
+**Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **53 files, 155 hits, 155 baselined, 0 new, 0 stale**;
 `node scripts/check-banned-claims.negtest.mjs` → **7/7 controls behaved correctly**;
 `--self-test` → **32/32 fixtures behaved correctly**
+**Overall gate:** `pnpm run verify` → **exit 0** (17 gates). **CI NOT VERIFIED ON FINAL SHA.**
+
+**Revision 6 added real tests and real code.** Unlike Revision 5, this revision is an implementation
+revision: it ships a commitment library and an AMM quote engine, and protects both with mutation
+harnesses. Every result below is reported **separately by engine and tier** and is not summed into a
+single number.
+
+| Probe                                | Result                                                                    | Tier / engine                           |
+| ------------------------------------ | ------------------------------------------------------------------------- | --------------------------------------- |
+| `pnpm run test`                      | **307 passed / 307**, 6 files                                             | local                                   |
+| `pnpm run verify` (local)            | **exit 0**, all **17** gates                                              | local, PGlite                           |
+| Commitment conformance suite         | **48 tests**                                                              | `T2`                                    |
+| Commitment mutation control          | **11/11** mutants caught by a named test                                  | `T2`/`T3`                               |
+| Commitment **gate** mutation control | **6/6** inner-preimage defects caught + R5 blindness reproduced           | `T2`/`T3`                               |
+| AMM quote engine suite               | **237 tests** (fixed 65, math 136, accrual 14, quote 22)                  | `T2`                                    |
+| AMM reference vectors                | **1314/1314 bit-exact**, plus 8/8 rejections, 28/28 LUT, 20/20 arithmetic | `T2`/`T3` (+`T3` arithmetic semantics)  |
+| AMM mutation control                 | **18/18** mutants caught, 0 survived, 0 wrong-reason                      | `T2`/`T3`                               |
+| Real PostgreSQL gate                 | **20/20** assertions; 5/5 controls                                        | `T2` on real **PostgreSQL 19.0**        |
+| `verify:eol`                         | **80/80** tracked files LF-clean and BOM-free                             | local, `T2`                             |
+| `verify:eol:negtest`                 | **5/5** controls, incl. empty-set fail-closed                             | local                                   |
+| `verify:audit:negtest`               | **5/5** controls                                                          | local, now in `verify` **and** `ci.yml` |
+| `verify:claims:selftest`             | **32/32** fixtures                                                        | local, now in `verify` **and** `ci.yml` |
+
+**Total negative controls across all harnesses: 83** (31 schema + 5 EOL + 11 commitment + 6
+commitment-gate + 18 quote + 7 claims + 5 audit). See `docs/36_CI_ENFORCEMENT_AND_NEGATIVE_CONTROLS.md`.
+
+**What Revision 6 does NOT establish.**
+
+- **CI was not observed on the final SHA.** The workflow has 19 named steps plus a `real-postgres` job,
+  but `gh` is unavailable and no run status for the final SHA was obtained. The only executed evidence
+  is the local chain. **Report `CI NOT VERIFIED ON FINAL SHA`.**
+- **No `E2`, `E3` or `E4` anywhere.** No compiled message was produced this revision, no simulation ran,
+  and no transaction was submitted. The AMM engine matches **source**, not the deployed BPF.
+- **The real-PostgreSQL gate is one bounded interleaving**, not a race matrix (TD-16 stays open).
+- **`pnpm run verify` excludes `verify:pg`.** A local `verify` pass says nothing about PostgreSQL.
+- **Negative controls prove sensitivity, not correctness.** A mutant caught shows the suite notices a
+  specific defect; it does not show the suite's notion of "correct" matches the specification.
 
 **Revision 5 added no application test and no gate.** It ran the existing gates and the following
 probes, and reports each result **separately by engine and tier** rather than summing them:

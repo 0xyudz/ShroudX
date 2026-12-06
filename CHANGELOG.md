@@ -4,7 +4,13 @@ All notable changes to SHROUDX. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). This project is pre-release (`0.0.0`) and has no
 deployed release.
 
-**Current revision: 5** (2026-12-06) — independent technical validation against the real PREDICT
+**Current revision: 6** (2026-12-07) — bounded implementation revision. **Revision 6 added real code
+for the first time since Phase 1**: a commitment library (`packages/crypto`) and a bit-exact AMM quote
+engine (`packages/predict-adapter/src/amm`), plus a real-PostgreSQL verification path. It also wired
+every CI gate and repaired the commitment gate. **Nothing was approved; no open question was closed; no
+transaction was submitted; CI was not observed on the final SHA.** See `docs/34`–`docs/38`.
+
+**Previous revision: 5** (2026-12-06) — independent technical validation against the real PREDICT
 pm-AMM program, a PostgreSQL runtime and the CI harness (Workstreams A–E). **Revision 5 added no
 application code and changed no gate.** It added five reports (`docs/29`–`docs/33`) and corrected six
 documents: the upgrade authorities (`00`, `04`, `05`), the commitment erratum (`08`), OQ-1/OQ-12
@@ -20,6 +26,77 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
 ---
 
 ## [Unreleased]
+
+### Revision 6 — bounded implementation (2026-12-07)
+
+**Added**
+
+- `packages/crypto/src/commitment.ts` — the two-level intent commitment: explicit byte assembly,
+  `0x00` separators, branded 32-byte salt, `deriveCommitment`, `verifyCommitment` (constant-time
+  compare), `normalizeMmAllowlist`. **48 tests.**
+- `packages/crypto/src/independent-verifier.ts` — the same three digests re-implemented with **only**
+  `node:crypto`, so a systematic error in the production module is detectable.
+- `packages/predict-adapter/src/amm/` — a bit-exact TypeScript port of the PREDICT pm-AMM math:
+  `fixed.ts` (`I80F48`), `math.ts` (erf/CDF/quantile/exp/sqrt/ln), `lut-data.ts` (two 2049-entry
+  tables), `swap.ts` (six directions, both solvers), `accrual.ts`, `quote.ts` (`quoteAmmSwap`).
+  **237 tests**, **1314 quote vectors + 8 rejection cases + 28 LUT + 20 arithmetic probes**, all
+  bit-exact against native execution of `sparkfun-labs/pm-amm@d5b407b6…`.
+- `packages/predict-adapter/src/amm/__fixtures__/` — the reference vectors, carrying their own
+  provenance block. **No expected value was produced by the implementation under test.**
+- `scripts/verify-real-postgres.mjs` — **20 assertions** against a real **PostgreSQL 19.0** server:
+  DDL application, append-only triggers, role privileges (with a positive control), the 32-byte salt
+  `CHECK`, concurrent-writer serialisation, and `jsonb` key reordering.
+- `scripts/verify-real-postgres.negtest.mjs` — **5/5** controls, including a baseline-must-pass.
+- `scripts/verify-commitment.negtest.mjs` (**11/11**), `scripts/verify-commitment-gate.negtest.mjs`
+  (**6/6** plus an R5-blindness reproduction), `scripts/verify-quote-engine.negtest.mjs` (**18/18**),
+  `scripts/check-index-eol.negtest.mjs` (**5/5**).
+- `docs/34`–`docs/38` — canonicalization repair, salt lifecycle, CI enforcement, quote engine, and the
+  real-PostgreSQL record.
+
+**Changed**
+
+- `scripts/validate-schema.mjs` — the R4-02 block now computes **both** inner digests from their own
+  preimages instead of using hardcoded constants, asserts all four outer/inner separator combinations
+  are pairwise distinct, and guards digest lengths. **124/124** (was 119 in R5).
+- `scripts/check-index-eol.mjs` — rewritten to enumerate `git ls-files` and fail closed on an empty
+  eligible set. The previous version read `git diff --cached` and was vacuous in CI (R5-E-02).
+- `package.json` — `verify:quote:negtest`, `verify:pg`, `verify:pg:negtest` added; the `verify` chain
+  grew from **13 to 17 gates**.
+- `.github/workflows/ci.yml` — **19 named steps** plus a separate `real-postgres` job with a
+  `postgres:16` service container.
+- `docs/08_PRIVACY_MODEL.md` §4.3.5 — the golden vector now carries the formula-consistent values
+  (`7d2e74d9…` / `f0cb2e70…` / `fc40892a…`), with the superseded `0x7c`-era values retained as a
+  **labelled historical regression fixture** and `d9218c85…` recorded as a **mixed** artifact.
+- `docs/02_TECHNICAL_DEBT.md` — **TD-24 added** (no AEAD, no Ed25519); TD-21, TD-22 and TD-23 narrowed
+  without being closed.
+- ADR-0002, ADR-0003, ADR-0005, ADR-0006 — revision notes; **ADR-0005's "Implemented in
+  `packages/crypto`" was false and is corrected** (the AEAD envelope does not exist).
+- `IMPLEMENTATION_STATUS.md`, `TESTING_STATUS.md`, `SECURITY_STATUS.md`, `docs/24`, `docs/25`,
+  `docs/26` — revision 6 records. A stale claim that "no remote is configured" was corrected: `origin`
+  is configured and revisions are pushed.
+
+**Decisions**
+
+- **D-044 — `PROPOSED — PENDING REVIEW`.** The formula is authoritative: every preimage boundary uses
+  `0x00`. This changes a normative contract, so it is **not** adopted. **OQ-12 remains open.**
+- **OQ-1 remains open.** The engine matches the pinned **source**, not the deployed BPF; devnet
+  (`f8c52a12…`) and mainnet (`5507fbf8…`) run different bytecode and neither was compared.
+
+**Fixed**
+
+- The R4-02 gate's blindness to the inner commitment formula (R5-D-03).
+- The vacuous EOL gate (R5-E-02).
+- **Two defects in Revision 6's own new gate** (R6-SELF-01): a privilege assertion that passed
+  vacuously when a cluster-global `CREATE ROLE` abort took all 18 GRANTs with it, and a salt `CHECK`
+  whose deletion was undetected. Both found by negative controls.
+- The quote engine's entry point was renamed to `quoteAmmSwap`, because its original name collided with
+  the `PredictPort` contract method that B-05 bans in prose and that is still unimplemented.
+- The AMM barrel's evidence count, which said "300 reference vectors" (actual: 1314 + 8 + 28 + 20).
+
+**Not done**
+
+- No AEAD, no Ed25519 (TD-24). No router, RFQ orchestration, settlement, wallet signing, transaction
+  submission or deployment. No `E2`/`E3`/`E4` evidence. **CI not verified on the final SHA.**
 
 ### Revision 5 — independent validation (2026-12-06)
 

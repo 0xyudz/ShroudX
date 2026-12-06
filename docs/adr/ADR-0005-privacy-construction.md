@@ -1,8 +1,15 @@
 # ADR-0005 — AEAD envelope encryption for intent terms (and why not ZK / TEE / threshold)
 
-**Status:** **ADOPTED (pending review) — NOT APPROVED.** Implemented in `packages/crypto`;
-awaiting review.
+**Status:** **ADOPTED (pending review) - NOT APPROVED.** **NOT implemented.** `packages/crypto`
+implements the _commitment_ only; the AEAD envelope specified here (XChaCha20-Poly1305) and the
+Ed25519 signatures in §"Decision" do **not** exist (TD-24, revision 6). The design is adopted as a
+requirement, not as built behaviour; awaiting review.
 **Date:** 2026-12-05
+**Revision 6 note (2026-12-07):** this ADR previously read "Implemented in `packages/crypto`", which was
+false and is corrected here. Revision 6 created that package for the intent commitment
+(`docs/34`, `docs/35`); `@noble/ciphers` and `@noble/curves` are pinned but unused. No code path writes
+an `intent_secrets` row or verifies an MM signature yet, so **no claim that the envelope or the MM auth
+path works may be made**. The privacy model's storage guarantees are unimplemented until TD-24 is repaid.
 
 ## Context
 

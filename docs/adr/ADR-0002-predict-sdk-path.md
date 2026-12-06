@@ -55,3 +55,19 @@ a **first-party integer port** (Approach A), validated against golden vectors ge
 Rust build — not an SDK helper and not this ADR's dependency set. Approach A is proven bit-exact in a
 harness (40/40) but **no production port exists**, and **OQ-1 remains open**. This ADR's decision (the
 web3.js v1 + SDK path) is unchanged and unapproved. See `29_AMM_QUOTE_FEASIBILITY.md`.
+
+## Revision 6 note (2026-12-07) — the port exists; this ADR's decision is unchanged
+
+The first-party port now exists: `packages/predict-adapter/src/amm/` is production TypeScript,
+bit-exact against native execution of the pinned source across **1314 quote vectors + 8 rejection
+cases + 28 LUT + 20 arithmetic probes** (`docs/37`). This **does not change this ADR**:
+
+- No dependency was added. The engine is `BigInt` and integer tables only, so the web3.js v1 + SDK
+  pinning decision is untouched.
+- The engine lives in `packages/predict-adapter` because that package already owns the PREDICT
+  boundary; it introduces no new package and crosses no import boundary.
+- **`@pm-amm/sdk@0.2.0` still ships no exact quote helper**, and `estimateSwapOutput` still must not be
+  substituted for one. The port is first-party, not an SDK capability.
+- **OQ-1 remains open.** The vectors come from native compilation of the pinned _source_, not from the
+  deployed BPF program, whose bytecode differs between devnet (`f8c52a12…`) and mainnet
+  (`5507fbf8…`). No BPF-parity claim is made.

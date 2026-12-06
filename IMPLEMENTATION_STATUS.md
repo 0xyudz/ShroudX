@@ -1,13 +1,36 @@
 # IMPLEMENTATION_STATUS.md
 
-**Last updated:** 2026-12-06 (revision 5 — independent validation)
-**Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, validated against
-PGlite only; PostgreSQL `BLOCKED`; awaiting review**. P3/P4 — **not started**.
-**Overall gate:** `pnpm run verify` → **exit 0** (see the Revision 5 note below)
+**Last updated:** 2026-12-07 (revision 6 — bounded implementation revision)
+**Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed; validated against
+PGlite _and_ a real PostgreSQL 19.0 server; concurrency still unproven; awaiting review**. P3/P4 —
+**not started**.
+**Overall gate:** `pnpm run verify` → **exit 0** (17 gates, local). **CI NOT VERIFIED ON FINAL SHA.**
 
 This file reports what is actually built and verified. Anything not verified is marked
 `NOT VERIFIED` rather than assumed. Every claim below has a command, a test name, or an
 evidence script behind it.
+
+**Revision 6 changes (bounded implementation).** Revision 6 converted Revision 5's findings into
+committed, gated artifacts. It added **real code** for the first time since Phase 1 — a commitment
+library and an AMM quote engine — plus a real-PostgreSQL verification path:
+
+| Workstream             | Result                                                                                                                                                    | Disposition                 | Evidence             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | -------------------- |
+| A — commitment + salt  | `packages/crypto` implements the two-level commitment; 48 tests, 11/11 mutants; R4-02 gate repaired (124/124, 6/6 mutants)                                | `VERIFIED WITH LIMITATIONS` | `docs/34`, `docs/35` |
+| B — CI enforcement     | 17 gates wired (was 13); `ci.yml` 19 named steps + `real-postgres` job; 83 negative controls; EOL gate no longer vacuous                                  | `VERIFIED WITH LIMITATIONS` | `docs/36`            |
+| C — AMM quote engine   | `packages/predict-adapter/src/amm/`: 1314 quote vectors + 8 rejections + 28 LUT + 20 arith, all bit-exact against pinned source; 237 tests; 18/18 mutants | `VERIFIED WITH LIMITATIONS` | `docs/37`            |
+| D — PostgreSQL runtime | Real **PostgreSQL 19.0** server: 23/23 DDL blocks, 20/20 assertions, 5/5 controls; triggers, grants, salt CHECK, concurrency, jsonb all verified          | `VERIFIED WITH LIMITATIONS` | `docs/38`            |
+
+**Revision 6 moved no phase to "done", approved no ADR, closed no open question, and promoted no
+evidence tier past `T2`.** OQ-1 stays **open** (the port matches _source_, not the deployed BPF, whose
+bytecode differs between devnet and mainnet). OQ-12 stays **open** — the canonicalization decision
+(D-044) is **`PROPOSED — PENDING REVIEW`**, so the commitment digest is not settled. Two new debts were
+recorded (**TD-24**: no AEAD/Ed25519) and three were narrowed without being closed (TD-21, TD-22,
+TD-23).
+
+**Revision 6 also found two defects in its own new gate** (R6-SELF-01): a privilege assertion that passed
+vacuously because a cluster-global `CREATE ROLE` abort took all 18 GRANTs with it, and a salt `CHECK` that
+could be deleted undetected. Both were caught by negative controls and fixed. See `docs/38` §2.1.
 
 **Revision 5 changes (independent validation).** No application code was added and no gate was
 changed. Revision 5 re-tested the design against the real PREDICT program, a PostgreSQL runtime and
@@ -55,21 +78,28 @@ assertions, a negative control for it was added (`verify:schema:negtest`, 9/9), 
 
 ## 1. Phase status
 
-| Phase | Scope                                             | Status                                                        | Evidence                                                                             |
-| ----- | ------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 0     | Repository & dependency audit                     | **Complete**                                                  | `docs/00_REPOSITORY_AUDIT.md`, `docs/03_DEPENDENCY_AUDIT.md`                         |
-| 1     | Requirements, threat model, privacy, architecture | **Complete — revised, unapproved**                            | `docs/06`–`docs/21`, 9 ADRs, `docs/24`–`docs/26`                                     |
-| 2     | Database schema (DDL + migrations)                | **Designed — validated against PGlite; PostgreSQL `BLOCKED`** | `docs/13_DATABASE_DESIGN.md`; `pnpm run verify:schema` → PASS (PGlite); `docs/33` §4 |
-| 3     | Foundation: workspace, config, CI, gates          | **Complete**                                                  | §2 below                                                                             |
-| 4     | PREDICT adapter (read path)                       | **Not started**                                               | blocked on ADR-0004/0008 review                                                      |
-| 5     | Core trading lifecycle                            | **Not started**                                               | —                                                                                    |
+| Phase | Scope                                             | Status                                                                                                      | Evidence                                                                                 |
+| ----- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 0     | Repository & dependency audit                     | **Complete**                                                                                                | `docs/00_REPOSITORY_AUDIT.md`, `docs/03_DEPENDENCY_AUDIT.md`                             |
+| 1     | Requirements, threat model, privacy, architecture | **Complete — revised, unapproved**                                                                          | `docs/06`–`docs/21`, 9 ADRs, `docs/24`–`docs/26`                                         |
+| 2     | Database schema (DDL + migrations)                | **Designed — validated against PGlite _and_ real PostgreSQL 19.0; concurrency unproven; no migration file** | `docs/13`; `verify:schema` → PASS (PGlite); `verify:pg` → 20/20 (real server); `docs/38` |
+| 3     | Foundation: workspace, config, CI, gates          | **Complete**                                                                                                | §2 below                                                                                 |
+| 3b    | Crypto commitment + AMM quote engine              | **Implemented — `VERIFIED WITH LIMITATIONS`; unapproved**                                                   | `docs/34`, `docs/35`, `docs/37`; `packages/crypto`, `packages/predict-adapter/src/amm`   |
+| 4     | PREDICT adapter (read path)                       | **Not started**                                                                                             | blocked on ADR-0004/0008 review                                                          |
+| 5     | Core trading lifecycle                            | **Not started**                                                                                             | —                                                                                        |
 
 **Nothing in Phase 4+ is implemented.** There is no trading code, no mock, and no stub that
 returns fabricated data. This is deliberate: ADR-0004 and ADR-0008 are unapproved.
 
+**Phase 3b is a primitive, not a product.** `packages/crypto` computes and verifies a commitment but
+has **no AEAD and no Ed25519** (TD-24), so it is not a privacy layer. `packages/predict-adapter/src/amm`
+quotes a swap from already-fetched reserves but is **not wired to any router, RFQ or settlement path**,
+so `receipts.amm_baseline_evidence` is still `NULL` (TD-13) and the split optimizer stays blocked.
+
 **No phase is `APPROVED`.** `docs/26_DECISION_LOG.md` §5 records that every ADR, the architecture
 document and the schema are `ADOPTED (pending review)`. Nothing carries `APPROVED` status, and no
-document in this repository claims otherwise.
+document in this repository claims otherwise. `D-044` (canonicalization) is explicitly
+**`PROPOSED — PENDING REVIEW`**.
 
 ---
 
@@ -162,7 +192,7 @@ not exist. Per-document fixes do not converge, so the unit of enforcement is the
 | Property               | Value                                                                                                                                                                                                                                                                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rules                  | **15** (`B-01`…`B-15`): salt location, receipt mutation, share floor, deleted knob, nonexistent helpers, unconditional AMM availability, AMM-in-every-trade, anonymity claims, plaintext denial, unverifiable-baseline claims, plus revision 4's B-11 (salt-never-leaves), B-12 (anonymisation), B-13 (receipt-fields-all-on-chain), B-14 (two-ATAs), B-15 (baseline-independently-verifiable) |
-| Files scanned          | **43** markdown files                                                                                                                                                                                                                                                                                                                                                                          |
+| Files scanned          | **53** markdown files                                                                                                                                                                                                                                                                                                                                                                          |
 | Hits                   | **155**, all baselined with a line-specific reason                                                                                                                                                                                                                                                                                                                                             |
 | New violations         | **0**                                                                                                                                                                                                                                                                                                                                                                                          |
 | Stale baseline entries | **0**                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -170,7 +200,7 @@ not exist. Per-document fixes do not converge, so the unit of enforcement is the
 | Negative controls      | **7/7**, including a control-of-controls                                                                                                                                                                                                                                                                                                                                                       |
 
 ```
-banned-claim gate: 48 files, 155 hits, 155 baselined, 0 new, 0 stale.
+banned-claim gate: 53 files, 155 hits, 155 baselined, 0 new, 0 stale.
 PASS: no new withdrawn-claim occurrence, and no stale baseline entry.
 ```
 
@@ -212,7 +242,7 @@ claim cannot drift from the mechanism.
 
 `scripts/validate-schema.mjs` extracts every ```sql block from `docs/13_DATABASE_DESIGN.md` and
 executes them **in document order** against PGlite (a real Postgres engine), then asserts the
-documented invariants **behaviourally** — 119 assertions, each tied to a review finding.
+documented invariants **behaviourally** — 124 assertions, each tied to a review finding.
 
 ```
 document: docs/13_DATABASE_DESIGN.md
@@ -244,7 +274,7 @@ transition triggers (13):
   audit_events_archive: audit_events_archive_append_only
 
 --- invariant behaviour ---
-119 passed, 0 failed
+124 passed, 0 failed
 PASS: P2 schema applies and its invariants behave as documented.
 ```
 
@@ -461,8 +491,14 @@ control silently passed.
 validation** → **schema negative control** → **dependency audit gate** → format → lint → typecheck
 → tests → secret scan.
 
-**The repository now exists** (git initialized, one branch `main`, committed). The workflow has
-not yet run on GitHub because **no remote is configured** — that is the only remaining gap.
+**The repository exists** (git initialized, branch `main`, committed) and **a remote is configured**:
+`origin` → `https://github.com/0xyudz/ShroudX.git`, with revisions 1–5 pushed. The revision-2 note that
+"no remote is configured" was true then and is stale now; it is corrected here.
+
+**What has not been observed is a green CI run on the final SHA.** The `gh` CLI is not installed on the
+work machine and no alternate route to the run list was available, so the Revision 6 status is
+**`CI NOT VERIFIED ON FINAL SHA`**. The workflow file is reviewed and every gate it names runs locally,
+but a workflow file that passes local review is not a hosted run.
 
 What _has_ been proven is stronger than "the workflow file parses": the exact CI command
 sequence was executed against a **fresh clone** of the repository, on a clean install, and passed —
@@ -528,9 +564,14 @@ document edited after the last format pass was committed unformatted, so `format
 the clone. Fixed and re-verified. This is why the clone test is now part of the definition of done —
 and it is why the revision-2 commits were each preceded by a full format pass.
 
-**What this is not:** a GitHub Actions run. The workflow has never executed on GitHub because no
-remote is configured (B4). A local clone of a local repository proves reproducibility of the
-commands; it does not prove the workflow file itself is correct on a hosted runner.
+**What this is not:** a GitHub Actions run. The workflow **has** executed on GitHub — `origin` is
+`https://github.com/0xyudz/ShroudX.git` and every revision has been pushed to `main` — but **no run
+status for the final Revision 6 SHA was observed**, because the `gh` CLI is not installed on the work
+machine and no alternate route to the run list was available. (The revision-2 note that "no remote is
+configured" was true then and is stale now; it is corrected here.) A local `pnpm run verify` proves the
+commands are reproducible on this machine. It does **not** prove the workflow file is correct on a
+hosted runner, and it is **not** a substitute for a green CI run. **Revision 6 reports
+`CI NOT VERIFIED ON FINAL SHA`.**
 
 ### 2.7.1 Line endings (a Windows-only failure mode, fixed)
 
@@ -558,41 +599,68 @@ failed `prettier --check` — a self-inflicted, recurring red build.
 | `packages/predict-adapter/evidence/evidence-swap-accounts.mts`    | Prove `pm_amm::swap` has exactly one signer and its token accounts are ATAs _of that signer_ | Built against live devnet market `3wW37bDR…`; 1 signer confirmed                                           |
 | `packages/predict-adapter/evidence/evidence-settlement-shape.mts` | Token-flow and delegation analysis for candidate settlements                                 | 2 instructions, per-instruction authorities proven independent                                             |
 | `packages/predict-adapter/evidence/evidence-two-signer.mts`       | Prove a viable 2-signer settlement compiles and signs                                        | **2 instructions, 2 programs, 2 signers, both signatures 64 bytes, 703 bytes**; creator-ATA probe included |
+| `scripts/validate-schema.mjs`                                     | PGlite schema gate, incl. the repaired R4-02 commitment block                                | **124/124** assertions; 31/31 negative controls                                                            |
+| `scripts/verify-real-postgres.mjs`                                | Real PostgreSQL 19.0 gate (opt-in; needs a server)                                           | **20/20** assertions; 5/5 negative controls; fails closed if no server                                     |
+| `scripts/verify-commitment.negtest.mjs`                           | Commitment suite mutation control                                                            | **11/11** mutants caught by a named test                                                                   |
+| `scripts/verify-commitment-gate.negtest.mjs`                      | Commitment **gate** mutation control + R5-blindness reproduction                             | **6/6** inner-preimage defects caught; old design proven blind                                             |
+| `scripts/verify-quote-engine.negtest.mjs`                         | AMM quote engine mutation control                                                            | **18/18** mutants caught, 0 survived, 0 wrong-reason                                                       |
 
 These are throwaway evidence scripts, not product code. They are kept because they are the
 proof behind ADR-0004 and they must be re-runnable when the SDK version changes.
+
+### 3.1 Product code added in Revision 6
+
+For the first time since Phase 1, Revision 6 added code under `packages/` that is not a test, a config
+loader or an evidence script:
+
+| Module                                        | What it is                                                                                                                            | What it is NOT                                               |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `packages/crypto/src/commitment.ts`           | The two-level commitment: explicit byte assembly, `0x00` separators, branded 32-byte salt, `verifyCommitment` (constant-time compare) | Not AEAD, not Ed25519, not a privacy layer (**TD-24**)       |
+| `packages/crypto/src/independent-verifier.ts` | The same three digests re-implemented with **only** `node:crypto`, to detect a systematic error in the production module              | Not a second opinion on the _spec_ — it shares the same spec |
+| `packages/predict-adapter/src/amm/*.ts`       | Bit-exact `I80F48`, `erf`/CDF/quantile/`exp`/`sqrt`/`ln`, both LUTs, six swap directions, both solvers, accrual, and `quoteAmmSwap`   | Not wired to any router/RFQ/settlement path; not BPF-parity  |
+
+**No mocks, no fake RPC, no synthetic market data, no hardcoded market state.** Every expected value in
+the fixtures comes from native execution of the pinned upstream Rust source, and the test files say so.
+The `accrual.test.ts` states are hand-built fixtures and are labelled as such.
 
 ---
 
 ## 4. Known gaps and blockers
 
-| #   | Gap                                                                         | Impact                                                                                                                                      | Blocked on                                                                                                 |
-| --- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| B1  | **ADR-0004 not approved**                                                   | No settlement code may be written                                                                                                           | Reviewer sign-off on instruction sequence, token flow, test plan                                           |
-| B2  | **ADR-0008 not approved**                                                   | No router code may be written                                                                                                               | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages                            |
-| B3  | **P2 DB not approved**                                                      | No schema, no migrations                                                                                                                    | Reviewer sign-off on the DDL (validated: `verify:schema` 119/119, `negtest` 31/31)                         |
-| B4  | ~~No git repository~~ **RESOLVED**                                          | Repo initialised, `main` committed; **revision-2 clean-room clone passes `pnpm run verify`** (exit 0)                                       | Remote + first GitHub Actions run                                                                          |
-| B5  | **Devnet faucet closed** (HTTP 410)                                         | Cannot fund the two devnet signing wallets programmatically                                                                                 | Manual faucet claim (TD-11)                                                                                |
-| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`)                         | Intermittent evidence-script failures                                                                                                       | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                                             |
-| B7  | **No exact AMM quote primitive** (OQ-1)                                     | The AMM leg, the baseline (C1) and the split optimizer cannot be priced                                                                     | OQ-1 decision: integer port, simulation quote, or conservative bound                                       |
-| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)                                  | "We beat the AMM" is internally consistent only, not independently checkable                                                                | OQ-1 first, then populate evidence + commit its hash in the memo                                           |
-| B9  | **No application tests for R3/R4 invariants**                               | The schema refuses invalid states; nothing proves the application never attempts them                                                       | Tests 15–22 (`08_PRIVACY_MODEL.md` §9) and API contract tests 9–11 (`14` §8) are specified and unwritten   |
-| B10 | **The retention job is not implemented**                                    | The SQL is proven against the DDL; no scheduler, no TypeScript job, no effect on backups/replicas                                           | P2 approval, then a job with its own tests (`22_P2_REVIEW_PACKAGE.md` §3.6.4)                              |
-| B11 | **E1–E12 prerequisite list is source-inspected only** (R4-08, OQ-10, OQ-11) | A missed prerequisite is invisible until a settlement fails for an unpredicted reason; the rent figure is derived, not chain-observed       | A devnet matrix over 4 directions × 3 compositions, each prerequisite violated individually (TD-11, TD-19) |
-| B12 | **No production migration file exists** (TD-20)                             | The DDL has only ever run against PGlite; a Drizzle migration against server PostgreSQL is a different artifact and has never been executed | Generate `drizzle/0000_init.sql` and run it against real PostgreSQL in CI                                  |
+| #   | Gap                                                                         | Impact                                                                                                                                                                                                                         | Blocked on                                                                                                                         |
+| --- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | **ADR-0004 not approved**                                                   | No settlement code may be written                                                                                                                                                                                              | Reviewer sign-off on instruction sequence, token flow, test plan                                                                   |
+| B2  | **ADR-0008 not approved**                                                   | No router code may be written                                                                                                                                                                                                  | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages                                                    |
+| B3  | **P2 DB not approved**                                                      | No schema, no migrations                                                                                                                                                                                                       | Reviewer sign-off on the DDL (validated: `verify:schema` **124/124**, `negtest` 31/31; real PostgreSQL `verify:pg` **20/20**, 5/5) |
+| B4  | ~~No git repository~~ **RESOLVED** · ~~No remote~~ **RESOLVED**             | Repo initialised; `origin` is `github.com/0xyudz/ShroudX`; revisions 1–5 are pushed to `main`. **CI NOT VERIFIED ON FINAL SHA** — the workflow has run, but no run status for the final R6 SHA was observed (`gh` unavailable) | Observing a green CI run on the exact final SHA                                                                                    |
+| B5  | **Devnet faucet closed** (HTTP 410)                                         | Cannot fund the two devnet signing wallets programmatically                                                                                                                                                                    | Manual faucet claim (TD-11)                                                                                                        |
+| B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`)                         | Intermittent evidence-script failures                                                                                                                                                                                          | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                                                                     |
+| B7  | ~~No exact AMM quote primitive~~ **NARROWED — a port exists** (OQ-1)        | The AMM quote is now computed bit-exactly against the pinned **source**, but not against the **deployed** program, so the baseline is still not executable evidence                                                            | `E3`/`E4` comparison against a cluster-pinned deployed program on ≥100 random vectors (TD-21)                                      |
+| B8  | **`amm_baseline_evidence` is NULL** (OQ-7)                                  | "We beat the AMM" is internally consistent only, not independently checkable                                                                                                                                                   | OQ-1 first, then populate evidence + commit its hash in the memo                                                                   |
+| B9  | **No application tests for R3/R4 invariants**                               | The schema refuses invalid states; nothing proves the application never attempts them                                                                                                                                          | Tests 15–22 (`08_PRIVACY_MODEL.md` §9) and API contract tests 9–11 (`14` §8) are specified and unwritten                           |
+| B10 | **The retention job is not implemented**                                    | The SQL is proven against the DDL; no scheduler, no TypeScript job, no effect on backups/replicas                                                                                                                              | P2 approval, then a job with its own tests (`22_P2_REVIEW_PACKAGE.md` §3.6.4)                                                      |
+| B11 | **E1–E12 prerequisite list is source-inspected only** (R4-08, OQ-10, OQ-11) | A missed prerequisite is invisible until a settlement fails for an unpredicted reason; the rent figure is derived, not chain-observed                                                                                          | A devnet matrix over 4 directions × 3 compositions, each prerequisite violated individually (TD-11, TD-19)                         |
+| B12 | **No production migration file exists** (TD-20)                             | The DDL has now run against a real PostgreSQL 19.0 server (`verify:pg`), but a Drizzle migration against server PostgreSQL is a different artifact and has never been executed                                                 | Generate `drizzle/0000_init.sql` and run it against real PostgreSQL in CI                                                          |
+| B13 | **No AEAD, no Ed25519** (TD-24)                                             | `packages/crypto` is a commitment primitive; the `intent_secrets` envelope and MM signature verification are unimplemented                                                                                                     | Implement both with the fixture + mutation treatment the commitment received                                                       |
 
 **B2 was corrected in revision 2.** The previous wording said the reviewer must sign off on
 "`REQUIRE_AMM_LEG` retention". That knob is now **deleted** (ADR-0008 §7.1), not retained — it was
 a minimum-AMM floor with extra steps, and a configuration state the product must never enter. The
 sign-off is on the quote fill contract and the four-stage freshness model instead.
 
-**B7 is worse than it reads, and revision 3 made that explicit.** With OQ-1 open, no AMM baseline can
-be computed, so `rfq_sessions.baseline_state` can never reach `AVAILABLE`, so the router produces no
-candidate at all — **including MM-only**, because C2 requires the MM to beat a baseline that does not
-exist. An intent can be **accepted** but not **routed**. The product therefore has no working trade
-path today, and no document claims otherwise (`ADR-0004` §13.1, `ADR-0008` §2.1.1,
+**B7 is narrower than it reads, and revision 3 made the consequence explicit.** With OQ-1 open, no AMM
+baseline can be computed, so `rfq_sessions.baseline_state` can never reach `AVAILABLE`, so the router
+produces no candidate at all — **including MM-only**, because C2 requires the MM to beat a baseline that
+does not exist. An intent can be **accepted** but not **routed**. The product therefore has no working
+trade path today, and no document claims otherwise (`ADR-0004` §13.1, `ADR-0008` §2.1.1,
 `25_OPEN_QUESTIONS.md` OQ-1). This is fail-closed behaviour, not a temporary outage, and the UI must
 not promise an AMM fallback for a market that is not executable.
+
+**Revision 6 added a bit-exact quote engine and did not change the sentence above.** The engine matches
+native execution of the pinned **source** across 1314 vectors. That is a necessary condition for closing
+OQ-1 and not a sufficient one: devnet and mainnet run **different bytecode**, and neither has been
+compared with the port. Until an `E3`/`E4` comparison exists, the baseline is still not executable
+evidence and the routing path is still closed.
 
 ---
 

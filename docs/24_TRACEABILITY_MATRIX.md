@@ -272,6 +272,37 @@ they prove the math and the account graph, not the deployed program or a product
 or `E4`; no transaction was submitted or confirmed.** The two `Closed as a correction` / `Recorded
 observation` rows are documentation corrections, not capability proofs.
 
+## 4.3 Revision 6 findings and results
+
+Revision 6 converted Revision 5's findings into committed, gated artifacts. It is an
+**implementation** revision, not a design change: no ADR was approved, no open question was closed, and
+no evidence tier was promoted past `T2`.
+
+| #        | Workstream                              | What was executed                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Disposition                 |
+| -------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| **WS-A** | Commitment repair + salt lifecycle      | `packages/crypto` implements the two-level commitment (`commitment.ts`) with a `node:crypto`-only cross-check (`independent-verifier.ts`). **48 tests**, **11/11** mutants caught. The R4-02 gate now derives **both** inner digests from their own preimages and asserts all four outer/inner separator combinations are pairwise distinct: **124/124** schema assertions (was 123), **6/6** gate mutants, with the R5 blindness reproduced as a positive control.              | `VERIFIED WITH LIMITATIONS` |
+| **WS-B** | CI enforcement and negative controls    | `verify:eol` rewritten to enumerate `git ls-files` and fail closed on an empty eligible set (**80/80** tracked files, 5/5 controls). The `verify` chain went from 13 to **17 gates**; `ci.yml` has **19 named steps** plus a separate `real-postgres` job. **83 negative controls** execute across 7 harnesses.                                                                                                                                                                  | `VERIFIED WITH LIMITATIONS` |
+| **WS-C** | Production AMM quote engine             | `packages/predict-adapter/src/amm/` implements `I80F48`, `erf`/CDF/quantile/`exp`/`sqrt`/`ln`, both LUTs, six swap directions, both solvers and accrual. **1314 quote vectors + 8 rejection cases + 28 LUT + 20 arithmetic probes**, all bit-exact against native execution of the pinned source. **237 tests**, **18/18** mutants caught.                                                                                                                                       | `VERIFIED WITH LIMITATIONS` |
+| **WS-D** | Real PostgreSQL runtime and concurrency | A real **PostgreSQL 19.0** server was obtained (`@embedded-postgres/windows-x64`, beta packaging). **23/23** DDL blocks apply, 26 tables, **20/20** assertions and **5/5** negative controls: append-only triggers refuse `DELETE`/`UPDATE`, the retention role holds **zero** privileges on `intent_commitments` (against a positive control), the 32-byte salt `CHECK` is enforced, two concurrent writers serialise, and `jsonb` key reordering was predicted then confirmed. | `VERIFIED WITH LIMITATIONS` |
+
+**Findings closed, narrowed, or opened in Revision 6.**
+
+| Finding             | Status in Revision 6                                                                                                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5-D-01             | **Narrowed to a proposed decision.** D-044 records "the formula wins" as `PROPOSED — PENDING REVIEW`; the vector is restated and the superseded values kept as a labelled fixture. **OQ-12 stays open** because a proposed decision is not a reviewed one. |
+| R5-D-02             | **Narrowed.** The reader matrix is unchanged (3 yes / 6 no, reproduced from `08` §4.3.7); what is new is that a commitment can now be computed and verified at all. AEAD and Ed25519 remain unimplemented (**TD-24**).                                     |
+| R5-D-03             | **Closed as a gate defect.** The gate recomputes both inners, and `verify-commitment-gate.negtest.mjs` proves it catches 6/6 inner-preimage defects while reproducing the old blindness.                                                                   |
+| R5-E-01             | **Closed as a wiring defect.** All gates are in `verify` and `ci.yml`. **But the CI run on the final SHA was not observed**, so the enforcement claim is about the workflow file, not a green run.                                                         |
+| R5-E-02             | **Closed.** `verify:eol` enumerates tracked files and fails closed on an empty set.                                                                                                                                                                        |
+| R5-C (PostgreSQL)   | **Partially closed.** A real server executed the schema; concurrency is **one bounded interleaving**, not a race matrix. **TD-16 and TD-22 remain open.**                                                                                                  |
+| **New: TD-24**      | `@shroudx/crypto` has **no AEAD and no Ed25519**, so the package is a commitment primitive, not a privacy layer.                                                                                                                                           |
+| **New: R6-SELF-01** | Two defects were found **in the new gate itself** by its own negative controls: a vacuous privilege assertion (block 22 aborting took all 18 GRANTs with it) and a blind salt `CHECK`. Both fixed; see `38` §2.1.                                          |
+
+**What revision 6 does not do.** It does not close OQ-1 (the port matches **source**, not the deployed
+BPF, whose bytecode differs between devnet and mainnet), does not close OQ-12 (the canonicalization
+decision is `PROPOSED — PENDING REVIEW`), does not approve any ADR, does not produce any `E2`/`E3`/`E4`
+evidence, and does not verify CI on the final SHA.
+
 ## 5. SYSTEM_ARCHITECTURE.md synchronization
 
 | #         | Review finding                                                                                                                                                              | Resolution                                                                                                                                                                                                                     | Where                                | Tier                                                                           | Status                                                 |
@@ -303,6 +334,13 @@ Counted mechanically from the **125** rows in §1–§6 **plus §3.1, §4.1 and 
 status cell resolves to one of the buckets below). Counts by section: §1 = 13, §2 = 15, §3 = 17,
 §3.1 = 18, §4 = 29, §4.1 = 10, **§4.2 = 10**, §5 = 10, §6 = 3.
 
+**Revision 6 adds four new rows in §4.3** — the four workstream dispositions (WS-A…WS-D, all
+`VERIFIED WITH LIMITATIONS`). The other eight rows in §4.3 are **status notes on findings already
+counted in §4.2** (R5-D-01/02/03, R5-E-01/02, R5-C) plus two new records (TD-24, R6-SELF-01); they
+restate or annotate, so counting them again would double-count. **The total is therefore 129**
+(125 + 4), with the §4.3 notes reported separately in the table below rather than folded into the
+buckets.
+
 | Status                                                                           | Count   | Note                                                                                                                                                 |
 | -------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Closed — resolved, no residual**                                               | 78      | Includes rows closed with a disclosed residual gap (TD-14, TD-17, OQ-8, OQ-9, P2-Q7, T-17, the X.17 backup horizon). Revision 4 added R4-01/03/05/09 |
@@ -311,11 +349,11 @@ status cell resolves to one of the buckets below). Counts by section: §1 = 13, 
 | **Closed as a withdrawal — a false claim removed, with the honest limit**        | 2       | Rows 8.7 and 8.10                                                                                                                                    |
 | **Re-confirmed, no defect found**                                                | 2       | Check A (routing/quote integrity) and Check D (evidence discipline) — audited, nothing to change                                                     |
 | **Open — genuinely unresolved, tracked as an open question**                     | 1       | **R4-08 only** — the E1–E12 prerequisite list is source-inspected, not executed (OQ-10, OQ-11)                                                       |
-| **Verified with limitations — executed at `T2` / `E1`–`E2`, not at `E3`/`E4`**   | 2       | **R5-A** (40/40 bit-exact harness) and **R5-B** (12-account graph + compiled message)                                                                |
-| **Blocked — the environment to execute does not exist**                          | 1       | **R5-C** — no PostgreSQL server; PGlite only                                                                                                         |
+| **Verified with limitations — executed at `T2` / `E1`–`E2`, not at `E3`/`E4`**   | 6       | **R5-A** and **R5-B**, plus **R6 WS-A…WS-D** (commitment, CI, quote engine, real PostgreSQL)                                                         |
+| **Blocked — the environment to execute does not exist**                          | 1       | **R5-C** — narrowed in R6: a real server was obtained, so this stays blocked only for the unproven concurrency matrix                                |
 | **Not verified — a defect or gap is recorded and remains open**                  | 5       | **R5-D-01/02/03** (commitment vector, salt matrix, gate) and **R5-E-01/02** (unwired gates, vacuous EOL)                                             |
 | **Recorded observation — no claim affected**                                     | 1       | **R5-OBS-01** — devnet market-count drift                                                                                                            |
-| **Total**                                                                        | **125** |                                                                                                                                                      |
+| **Total**                                                                        | **129** |                                                                                                                                                      |
 
 **How these numbers were produced (so a reviewer can redo it).** `.scratch/r4-count-trace.mjs` reads
 every table row in §1–§6, §3.1, §4.1 and §4.2, skips separator and header rows, takes the **last cell**
@@ -329,6 +367,13 @@ withdrawal, `Open` → open, `Re-confirmed` → re-confirmed, `Verified with lim
 `{closed:78, design:13, correction:20, withdrawal:2, reconfirmed:2, open:1, verified:2, blocked:1,
 notVerified:5, observation:1}`. This is the fourth time these counts have been wrong; they are derived
 rather than estimated, and the derivation is written down.
+
+**Revision 6 re-derivation.** The same script run against this tree yields
+`{"1":13,"2":15,"3":17,"3.1":18,"4":29,"4.1":10,"4.2":10,"4.3":12,"5":10,"6":3}`. §4.3's **12** rows are
+not all new findings: **4** are the workstream dispositions (counted, taking the total to **129**) and
+**8** are annotations on §4.2 findings or new records. Adding 12 to 125 would double-count the six
+R5 findings restated in §4.3, so the total is stated as **129 = 125 + 4**, and the annotation rows are
+listed in §4.3 itself.
 
 **Exactly one row is `Open`, and it is open on purpose.** **R4-08** cannot be closed by editing
 documents: it asks whether the prerequisite list covers _every_ account the composition needs, and
@@ -384,7 +429,46 @@ withdrawal rows here, because their correction is a document edit rather than a 
 
 ## 8. Documents changed in this revision
 
-**Revision 5 (current).** **Twenty-one files changed**: five new reports, eight documents corrected,
+**Revision 6.** **Thirty files**: five new reports (`docs/34`–`docs/38`), a new workspace package
+(`packages/crypto`), a new AMM module (`packages/predict-adapter/src/amm`), six new verification
+scripts, and corrections to sixteen existing files. **This is the first revision that added product
+code since Phase 1.**
+
+| File                                                       | Change                                                                                                                                    | Finding / workstream   |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `docs/34_COMMITMENT_CANONICALIZATION_REPAIR.md`            | **New.** Ten-point canonicalization analysis, byte layout, four separator combinations, gate repair, D-044 as `PROPOSED — PENDING REVIEW` | WS-A, R5-D-01, R5-D-03 |
+| `docs/35_SALT_LIFECYCLE_AND_ACCESS_CONTROL.md`             | **New.** Salt lifecycle, 9-row reader matrix (3 yes / 6 no), three retention mechanisms, N-11                                             | WS-A, R5-D-02          |
+| `docs/36_CI_ENFORCEMENT_AND_NEGATIVE_CONTROLS.md`          | **New.** 17-gate inventory, 83 controls across 7 harnesses, R5-blindness reproduction, CI limits                                          | WS-B, R5-E-01/02       |
+| `docs/37_PREDICT_AMM_QUOTE_ENGINE_IMPLEMENTATION.md`       | **New.** Engine design, 8 exact behaviours, 18-mutant table, `quoteAmmSwap` naming rationale, evidence bounds                             | WS-C, OQ-1             |
+| `docs/38_POSTGRESQL_RUNTIME_AND_CONCURRENCY_VALIDATION.md` | **New.** Real PostgreSQL 19.0 record, 20/20, 5/5, R6-SELF-01, PGlite contrast, honest-status table                                        | WS-D, R5-C             |
+| `packages/crypto/src/commitment.ts`                        | **New.** Two-level commitment, explicit bytes, `0x00` separators, branded salt, constant-time verify                                      | WS-A                   |
+| `packages/crypto/src/independent-verifier.ts`              | **New.** `node:crypto`-only recomputation to detect a systematic production error                                                         | WS-A                   |
+| `packages/crypto/src/commitment.test.ts`                   | **New.** 48 tests incl. the published vector and the historical fixture                                                                   | WS-A                   |
+| `packages/predict-adapter/src/amm/*.ts`                    | **New.** `fixed`, `math`, `lut-data`, `swap`, `accrual`, `quote`, `index` + 4 test suites (237 tests)                                     | WS-C                   |
+| `packages/predict-adapter/src/amm/__fixtures__/*.json`     | **New.** 1314 quote vectors + 8 rejections + 28 LUT + 20 arithmetic, with a provenance block                                              | WS-C                   |
+| `scripts/verify-commitment.negtest.mjs`                    | **New.** 11/11 mutants caught by a named test                                                                                             | WS-A                   |
+| `scripts/verify-commitment-gate.negtest.mjs`               | **New.** 6/6 inner-preimage defects caught + R5 blindness reproduced                                                                      | WS-A, R5-D-03          |
+| `scripts/verify-quote-engine.negtest.mjs`                  | **New.** 18/18 mutants caught across all four suites                                                                                      | WS-C                   |
+| `scripts/check-index-eol.negtest.mjs`                      | **New.** 5/5 controls incl. empty-set fail-closed                                                                                         | WS-B, R5-E-02          |
+| `scripts/verify-real-postgres.mjs`                         | **New.** 20 assertions against a real server; fails closed when none is reachable                                                         | WS-D                   |
+| `scripts/verify-real-postgres.negtest.mjs`                 | **New.** 5/5 controls incl. baseline-must-pass                                                                                            | WS-D                   |
+| `scripts/validate-schema.mjs`                              | R4-02 block recomputes **both** inners; four-combination distinctness; 124/124 (was 119)                                                  | WS-A, R5-D-03          |
+| `scripts/check-index-eol.mjs`                              | Rewritten to enumerate tracked files and fail closed on an empty set                                                                      | WS-B, R5-E-02          |
+| `package.json` / `pnpm-lock.yaml`                          | Three new `verify:*` scripts (17-gate chain); `pg@8.23.1` devDependency; `packages/crypto` importer                                       | WS-B, WS-D             |
+| `.github/workflows/ci.yml`                                 | 19 named steps in `verify` + a separate `real-postgres` job (`postgres:16` service)                                                       | WS-B                   |
+| `docs/08_PRIVACY_MODEL.md`                                 | §4.3.5 vector restated to the formula-consistent values; R5 erratum retained as a labelled fixture                                        | WS-A, R5-D-01          |
+| `docs/02_TECHNICAL_DEBT.md`                                | **TD-24 added**; TD-21/22/23 narrowed without closing                                                                                     | WS-A…WS-D              |
+| `docs/25_OPEN_QUESTIONS.md`                                | OQ-1 and OQ-12 revision-6 progress; neither closed                                                                                        | OQ-1, OQ-12            |
+| `docs/26_DECISION_LOG.md`                                  | D-043 amended (hold clause superseded); **D-044 added as `PROPOSED — PENDING REVIEW`**                                                    | D-044                  |
+| `docs/24_TRACEABILITY_MATRIX.md`                           | This document: §4.3 rows, §7 re-derivation, §8 table                                                                                      | all                    |
+| `docs/adr/ADR-0002/0003/0005/0006`                         | Revision 6 notes; **ADR-0005's "Implemented in `packages/crypto`" was false and is corrected**                                            | WS-A, TD-24            |
+| `docs/README.md`                                           | Revision 6 index and status; stale "no implementation code" line corrected                                                                | all                    |
+| `IMPLEMENTATION_STATUS.md`                                 | Revision 6 workstreams, Phase 3b added, B3/B4/B7/B12 updated, stale "no remote" claim corrected                                           | all                    |
+| `SECURITY_STATUS.md`                                       | Revision 6 corrections and bounds; TD-24 and R6-SELF-01 recorded                                                                          | WS-A, WS-D             |
+| `TESTING_STATUS.md`                                        | Revision 6 results by engine and tier; 307 tests, 83 controls                                                                             | all                    |
+| `CHANGELOG.md`                                             | Revision 6 entry                                                                                                                          | all                    |
+
+**Revision 5.** **Twenty-one files changed**: five new reports, eight documents corrected,
 three ADRs annotated, the docs index, and four root status documents. **No source code was added, no
 gate was changed, and no ADR status moved.**
 
@@ -523,7 +607,7 @@ validator scripts, `package.json`.
   sweeps share one failure mode: they stop when the searcher is satisfied.
 
   A text-search gate now backs this claim mechanically:
-  `scripts/check-banned-claims.mjs` (15 rules, 48 files, 155 reviewed baseline entries, 7 negative
+  `scripts/check-banned-claims.mjs` (15 rules, 53 files, 155 reviewed baseline entries, 7 negative
   controls, 32 self-test fixtures) runs in `pnpm run verify`. It is a **ratchet**, not a proof: it
   fails on a new occurrence of a withdrawn phrase and on a stale baseline entry, but it cannot detect
   a **paraphrase**, and it covers `*.md` only. So the consistency claim is now durable against

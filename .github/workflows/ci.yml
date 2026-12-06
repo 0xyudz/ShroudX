@@ -39,8 +39,26 @@ jobs:
       - name: Schema negative controls
         run: pnpm run verify:schema:negtest
 
+      # R4-02 commitment gate negative controls (R6, WS-A). Proves the repaired
+      # gate detects an inner-preimage defect, and reproduces the Revision 5
+      # blindness to show the repair is what created the detection.
+      - name: Commitment gate mutation controls
+        run: pnpm run verify:commitment-gate:negtest
+
+      # WS-A conformance suite mutation control (R6). Proves the commitment test
+      # suite fails for each specific defect, not merely that it is green.
+      - name: Commitment suite mutation controls
+        run: pnpm run verify:commitment:negtest
+
+      # WS-C quote engine mutation control (R6). 18 mutants, each a plausible
+      # transcription error (rounding sense, solver comparison direction, fee
+      # side, accrual ordering, guard order). Each must be caught by a NAMED
+      # test, so a crash or an import failure does not count as detection.
+      - name: Quote engine mutation controls
+        run: pnpm run verify:quote:negtest
+
       # Cross-document consistency: a withdrawn claim must not reappear anywhere in
-      # the documentation tree. Baseline ratchet — new occurrences and stale entries
+      # the documentation tree. Baseline ratchet - new occurrences and stale entries
       # both fail. This gate exists because revision 3's manual sweep found ten
       # documents still asserting defects the ADRs had already fixed.
       - name: Banned-claim gate
@@ -48,6 +66,20 @@ jobs:
 
       - name: Banned-claim gate negative controls
         run: pnpm run verify:claims:negtest
+
+      # The rule set itself must be able to detect the claims it bans. Without
+      # this, a broken regex silently disables the gate above.
+      - name: Banned-claim rule self-test
+        run: pnpm run verify:claims:selftest
+
+      # Line endings: every TRACKED text file must be LF and BOM-free. Rewritten
+      # in R6 (R5-E-02) — the previous version inspected only the staged index,
+      # so in CI it examined zero files and passed vacuously.
+      - name: Line-ending and BOM gate
+        run: pnpm run verify:eol
+
+      - name: Line-ending gate negative controls
+        run: pnpm run verify:eol:negtest
 
       - name: Format check
         run: pnpm run format:check
@@ -66,6 +98,71 @@ jobs:
       - name: Dependency audit
         run: pnpm run verify:audit
 
+      # The audit gate must be proven to fail on a critical advisory and on an
+      # un-allowlisted high, or "audit passes" means nothing.
+      - name: Dependency audit negative controls
+        run: pnpm run verify:audit:negtest
+
       # Secret scanning: no private key material may ever be committed.
       - name: Secret scan
         run: node scripts/scan-secrets.mjs
+
+  # WS-D (R6): real PostgreSQL. Deliberately a SEPARATE job with a service
+  # container, because the `verify` job has no database server and PGlite is not
+  # PostgreSQL. This job is the only place the schema meets a real privilege
+  # system, real row locks and real concurrent sessions.
+  #
+  # It is NOT in the `verify` chain: `pnpm run verify` must stay runnable on a
+  # workstation with no server. The gate fails closed if it cannot connect, so a
+  # missing service can never be reported as a pass.
+  real-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # 20 assertions: the DDL applies, append-only triggers fire, the retention
+      # role's privileges are exactly as documented, the 32-byte salt CHECK is
+      # enforced, two concurrent writers serialise, and jsonb reorders keys.
+      - name: Real PostgreSQL verification
+        run: pnpm run verify:pg
+        env:
+          SXPG_HOST: 127.0.0.1
+          SXPG_PORT: "55432"
+          SXPG_USER: postgres
+          PGPASSWORD: postgres
+
+      # The real-PostgreSQL gate must be proven to fail on an injected schema
+      # defect, or "20/20 pass" is indistinguishable from "cannot fail".
+      - name: Real PostgreSQL negative controls
+        run: pnpm run verify:pg:negtest
+        env:
+          SXPG_HOST: 127.0.0.1
+          SXPG_PORT: "55432"
+          SXPG_USER: postgres
+          PGPASSWORD: postgres

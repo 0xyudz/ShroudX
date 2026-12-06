@@ -129,6 +129,27 @@ compilation of the pinned source rather than the deployed BPF, and no `E3`/`E4` 
 Options (b) and (c) are evaluated and rejected as the quoting primitive (`29` §5–§6). **Status:
 resolved in principle, not closed.**
 
+**Revision 6 progress (Workstream C).** The production port now exists:
+`packages/predict-adapter/src/amm/` is 2,400+ lines of TypeScript implementing `I80F48`, `erf`/CDF/
+quantile/`exp`/`sqrt`/`ln`, both LUTs, all six swap directions, both solvers and time accrual. It is
+validated against **1314 quote vectors + 8 rejection cases + 28 LUT + 20 arithmetic probes**, all
+bit-exact against native execution of the pinned source, with **237 tests** and an **18/18** mutation
+harness (`37_PREDICT_AMM_QUOTE_ENGINE_IMPLEMENTATION.md`). One Revision 5 claim was corrected in the
+process: `I80F48::Mul` **floors** while `Div` truncates toward zero — R5 stated both truncate, which was
+half wrong and would have diverged at the last ULP on every multiply.
+
+**This still does not close OQ-1**, for three reasons that are unchanged by having a port:
+
+1. The vectors come from **native** compilation of `sparkfun-labs/pm-amm@d5b407b6…`, not from the
+   deployed BPF program.
+2. Devnet (`f8c52a12…`) and mainnet-beta (`5507fbf8…`) run **different bytecode**, and neither has been
+   compared with the port. No BPF-parity claim is made.
+3. There is no `E2`, `E3` or `E4` evidence of any kind.
+
+The close criterion is **0 base-unit difference across ≥100 random sizes and directions against the
+program's executed output**. A bit-exact match against _source_ is necessary for that and is not it.
+**Status: resolved in principle, still not closed.**
+
 **Not permitted as a resolution:** substituting `estimateSwapOutput` for an exact quote. It is
 `number`-typed, documented "client-side, for preview", and does not model accrual. Using it would
 produce a baseline that can be wrong by more than the trader's slippage tolerance — worse than no
@@ -547,14 +568,39 @@ recorded decision choosing one side, **plus** the downstream updates applied and
 to recompute the **inner** digests (not only the outer one). The strengthened gate must then pass on
 the corrected tree.
 
-**Likely direction (not a decision):** the formula is the more plausible authority — the outer digest
-uses `0x00`, and a consistent two-level construction would use `0x00` throughout. But "likely" is not
-"decided", and this register does not decide it.
+**Revision 6 progress — all mechanical criteria met, decision still pending review.** The evidence this
+question asked for now exists:
+
+- **Independent recomputation, recorded with inputs.** `packages/crypto/src/independent-verifier.ts`
+  re-derives all three digests using only `node:crypto` — no `@noble/*`, no import from the production
+  module — so agreement is not a shared-code artifact.
+- **A recorded decision.** `34_COMMITMENT_CANONICALIZATION_REPAIR.md` §2 contains a ten-point
+  canonicalization analysis and reaches an explicit decision: **the formula wins, every preimage
+  boundary uses `0x00`**. Its status is **`PROPOSED — PENDING REVIEW`**, not approved.
+- **Downstream updates applied.** The `docs/08` §4.3.5 vector now carries the corrected values
+  (`7d2e74d9…` / `f0cb2e70…` / `fc40892a…`) with the superseded ones retained as a labelled historical
+  regression fixture.
+- **The gate now recomputes the inner digests.** `scripts/validate-schema.mjs` derives both inners from
+  their own preimages and additionally asserts all four outer/inner separator combinations are pairwise
+  distinct, pinning the mixed artifact to the published value. It passes **124/124** on the corrected
+  tree, and `scripts/verify-commitment-gate.negtest.mjs` catches **6/6** inner-preimage defects while
+  reproducing the Revision 5 blindness as a positive control.
+
+**Why it is nevertheless still open.** The closure criterion says a _recorded decision_; this register
+requires the decision to be reviewed, and a `PROPOSED — PENDING REVIEW` decision is not a decision.
+Choosing the formula side changes `D-036`, the validator constants, the seed rows and every test citing
+the vector. That is exactly the reviewed change this question demanded, and it has not been reviewed.
+
+**Likely direction, now made concrete:** the formula. The analysis in `34` §2 shows the published
+vector's `0x7c` boundary is inconsistent with the outer digest's own `0x00` boundary _within the same
+construction_, so the two sides were never coherent; correcting the inner boundaries to `0x00` makes the
+whole two-level construction uniform. This is a recommendation, not a ratification.
 
 **Decided by:** architecture reviewer + implementer.
 
-**Blocked while open:** any commitment implementation; the `R4-02` gate cannot be made sensitive to
-the inner formula without first resolving which formula is authoritative.
+**Blocked while open:** treating the commitment digest as final. The implementation and its gate are
+built and green, but the _values_ they assert are `PROPOSED — PENDING REVIEW`, so no receipt, seed row
+or on-chain memo may cite a commitment digest as settled until this closes.
 
 ---
 

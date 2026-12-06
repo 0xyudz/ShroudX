@@ -229,6 +229,14 @@ async function runAssertions() {
   // specifies. It is rebuilt from the FIELDS, never from JSON.stringify(object):
   // Postgres jsonb reorders keys, so serialisation order must be a property of the
   // spec, not of whatever object happened to be in memory.
+  //
+  // R6 REPAIR (R5-D-03). In Revision 5 this block only ever hashed the OUTER
+  // preimage, and the two inner digests were supplied as the hardcoded constants
+  // G_AMOUNT / G_MM. So a wrong inner formula was structurally invisible: the
+  // gate recomputed SHA-256 over whatever inner strings it was handed and
+  // compared that to a constant derived from the same strings. The gate was
+  // green and blind. The functions below now compute BOTH inner digests from
+  // their own preimages, so the assertion exercises the whole formula.
   const TERM_KEYS = [
     "domain",
     "intent_id",
@@ -248,13 +256,46 @@ async function runAssertions() {
     );
   }
 
-  function recomputeCommitment(termsOrJson, saltHex) {
+  /**
+   * Inner amount commitment, from its preimage (§4.3.1):
+   *   DOMAIN ‖ sep ‖ intent_id ‖ sep ‖ in_amount_raw ‖ sep ‖ min_out_raw
+   *
+   * `sep` is a parameter ONLY so the historical-defect regression below can
+   * reproduce the superseded 0x7c variant. Production callers never pass it.
+   */
+  function computeAmountCommitment(intentId, inAmountRaw, minOutRaw, sep = 0x00) {
+    const s = Buffer.from([sep]);
+    const preimage = Buffer.concat([
+      Buffer.from("shroudx.intent.amount.v1", "utf8"),
+      s,
+      Buffer.from(String(intentId), "utf8"),
+      s,
+      Buffer.from(String(inAmountRaw), "utf8"),
+      s,
+      Buffer.from(String(minOutRaw), "utf8"),
+    ]);
+    return createHash("sha256").update(preimage).digest("hex");
+  }
+
+  /** Inner allowlist commitment, from its preimage (§4.3.1). */
+  function computeMmAllowlistHash(mmIds, sep = 0x00) {
+    const s = Buffer.from([sep]);
+    const joined = [...mmIds].sort().join(",");
+    const preimage = Buffer.concat([
+      Buffer.from("shroudx.intent.mm_allowlist.v1", "utf8"),
+      s,
+      Buffer.from(joined, "utf8"),
+    ]);
+    return createHash("sha256").update(preimage).digest("hex");
+  }
+
+  function recomputeCommitment(termsOrJson, saltHex, sep = 0x00) {
     const terms = typeof termsOrJson === "string" ? JSON.parse(termsOrJson) : termsOrJson;
     const preimage = Buffer.concat([
       Buffer.from("shroudx.intent.commitment.v1", "utf8"),
-      Buffer.from([0]),
+      Buffer.from([sep]),
       Buffer.from(saltHex, "hex"),
-      Buffer.from([0]),
+      Buffer.from([sep]),
       Buffer.from(canonicalTerms(terms), "utf8"),
     ]);
     return createHash("sha256").update(preimage).digest("hex");
@@ -820,13 +861,36 @@ async function runAssertions() {
   const RU = "00000000-0000-0000-0000-0000000000bb";
   const QU = "00000000-0000-0000-0000-0000000000cb";
 
-  // R4-02 golden vector. The same constants are published in 08_PRIVACY_MODEL.md
-  // §4.3; the assertion below fails if either copy drifts.
+  // R4-02 golden vector. The same constants are published in
+  // 08_PRIVACY_MODEL.md §4.3.5 and 34_COMMITMENT_CANONICALIZATION_REPAIR.md §3.
+  //
+  // CORRECTED IN REVISION 6 (R5-D-01 / OQ-12). Revision 5's G_AMOUNT/G_MM were
+  // the published inner digests, which reproduce only with a 0x7c separator —
+  // the formula in §4.3.1 mandates 0x00. The published pair was therefore not
+  // the output of the formula it was documented under. The values below are
+  // the formula-consistent ones (every preimage uses 0x00). The superseded
+  // pair is retained as a LABELLED regression fixture so the defect stays
+  // detectable rather than merely fixed.
   const GB9 = "00000000-0000-0000-0000-0000000000b9";
   const G_SALT = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-  const G_AMOUNT = "03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93";
-  const G_MM = "c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984";
-  const G_COMMITMENT = "d9218c851affbd345e981c5a7c8eca885f38e336ca9b330c14827c139db3d8f5";
+  const G_IN_RAW = "1000000";
+  const G_MIN_OUT = "950000";
+  const G_MM_IDS = ["00000000-0000-0000-0000-0000000000a1"];
+  const G_AMOUNT = "7d2e74d9b5d89d65460f8e513666626525ff2831d4e02fdd9a13e603ff8b00f7";
+  const G_MM = "f0cb2e7040964b2338612ab089194dca3271600b8eab5a1abd6bf25264f8df1e";
+  const G_COMMITMENT = "fc40892aed0bf932806cdd9f0d7f3f893e2e622ed6ba3d69c4567ba12b4d1ba0";
+  // Superseded values from Revision 5 — expected fixture values only, never
+  // computed from the implementation under test.
+  //
+  // NOTE the asymmetry, which is the whole point of R5-D-01: G_HIST_AMOUNT and
+  // G_HIST_MM use 0x7c at their INNER boundaries, but G_HIST_COMMITMENT was
+  // always an outer 0x00 digest — it is the 0x00 outer over those 0x7c inners.
+  // So it is a MIXED artifact, not a uniformly historical one. It is the value a
+  // caller gets by fixing the outer rule and forgetting the inner ones, which is
+  // exactly the state this gate must refuse.
+  const G_HIST_AMOUNT = "03029808a0668680ff4e850afc5f892de59f165597cf4e46ed98cb03f4bdae93";
+  const G_HIST_MM = "c35cc6bebd731e7cbfac38ab472738a0717c23a84a171c12d7c9e409e195f984";
+  const G_HIST_COMMITMENT = "d9218c851affbd345e981c5a7c8eca885f38e336ca9b330c14827c139db3d8f5";
 
   await db.exec(`
   INSERT INTO intents (id, commitment, owner_user_id, owner_wallet, market_id,
@@ -1371,6 +1435,17 @@ async function runAssertions() {
   }
 
   // --- R4-02: the canonical commitment, recomputed from retained fields --------------
+  //
+  // This block is the R5-D-03 repair. Three things are asserted, in order of
+  // increasing strength:
+  //
+  //   1. both INNER digests recompute from their own preimages, and match both
+  //      the retained columns and the published constants;
+  //   2. the OUTER digest recomputes over the *recomputed* inners, not over the
+  //      retained strings — so a wrong inner formula cannot hide behind a
+  //      consistent outer hash;
+  //   3. the historical 0x7c variant still reproduces the superseded constants,
+  //      proving the defect is understood rather than merely overwritten.
   const golden = await db.query(
     `SELECT encode(commitment_salt,'hex') AS salt_hex,
             commitment, public_terms, amount_commitment, mm_allowlist_hash
@@ -1378,7 +1453,86 @@ async function runAssertions() {
     [GB9],
   );
   const g = golden.rows[0];
-  const gRecomputed = g ? recomputeCommitment(g.public_terms, g.salt_hex) : null;
+
+  // (1) inner digests from preimages
+  const gAmount = computeAmountCommitment(GB9, G_IN_RAW, G_MIN_OUT);
+  const gMm = computeMmAllowlistHash(G_MM_IDS);
+  if (g && gAmount === G_AMOUNT && gMm === G_MM) {
+    console.log(
+      "  + R4-02: both inner digests recompute from their preimages and match the published constants",
+    );
+    pass++;
+  } else {
+    console.log(
+      `  x R4-02: inner digest mismatch — amount ${gAmount} (want ${G_AMOUNT}), allowlist ${gMm} (want ${G_MM})`,
+    );
+    fail++;
+  }
+
+  // The golden vector has exactly ONE market maker, so it cannot distinguish the
+  // allowlist delimiter: `[a].join(",")` and `[a].join(";")` are both `a`. The
+  // assertion below pins the delimiter on a multi-id set, assembling the
+  // preimage by hand so it does not depend on the helper under test.
+  {
+    const ids = [
+      "00000000-0000-0000-0000-0000000000a1",
+      "00000000-0000-0000-0000-0000000000a2",
+      "00000000-0000-0000-0000-0000000000a3",
+    ];
+    const expectedPreimage = Buffer.concat([
+      Buffer.from("shroudx.intent.mm_allowlist.v1", "utf8"),
+      Buffer.from([0x00]),
+      Buffer.from(`${ids[0]},${ids[1]},${ids[2]}`, "utf8"),
+    ]);
+    const expected = createHash("sha256").update(expectedPreimage).digest("hex");
+    // Feed them shuffled: sorted order is part of the contract.
+    const computed = computeMmAllowlistHash([ids[2], ids[0], ids[1]]);
+    // The byte between the first and second id really is 0x2c (',').
+    const commaIndex = "shroudx.intent.mm_allowlist.v1".length + 1 + ids[0].length;
+    if (computed === expected && expectedPreimage[commaIndex] === 0x2c) {
+      console.log(
+        "  + R4-02: allowlist delimiter is a literal 0x2c comma, proven on a three-id set",
+      );
+      pass++;
+    } else {
+      console.log(
+        `  x R4-02: allowlist delimiter is not a comma — computed ${computed}, want ${expected}`,
+      );
+      fail++;
+    }
+  }
+
+  // The retained columns must agree with the recomputed inners. A row whose
+  // inner columns disagree with its own preimage is corrupt, not merely stale.
+  if (
+    g &&
+    g.amount_commitment === gAmount &&
+    g.mm_allowlist_hash === gMm &&
+    g.public_terms.amount_commitment === gAmount &&
+    g.public_terms.mm_allowlist_hash === gMm
+  ) {
+    console.log("  + R4-02: retained inner columns agree with the recomputed inners");
+    pass++;
+  } else {
+    console.log(
+      `  x R4-02: retained inner columns disagree with their preimages: ${JSON.stringify(
+        g && {
+          column_amount: g.amount_commitment,
+          recomputed_amount: gAmount,
+          column_mm: g.mm_allowlist_hash,
+          recomputed_mm: gMm,
+        },
+      )}`,
+    );
+    fail++;
+  }
+
+  // (2) outer digest over the RECOMPUTED inners. This is the assertion that was
+  // structurally blind in Revision 5.
+  const gTerms = g
+    ? { ...g.public_terms, amount_commitment: gAmount, mm_allowlist_hash: gMm }
+    : null;
+  const gRecomputed = gTerms ? recomputeCommitment(gTerms, g.salt_hex) : null;
   if (g && gRecomputed === G_COMMITMENT && g.commitment === G_COMMITMENT) {
     console.log(
       "  + R4-02: golden vector reproduces — SHA-256(domain‖0x00‖salt‖0x00‖canonical_json) matches the published digest",
@@ -1391,9 +1545,156 @@ async function runAssertions() {
     fail++;
   }
 
+  // (3) historical regression: the superseded vector must still be reproducible
+  // under the superseded separator, or this repair cannot be shown to be a
+  // repair of a specific known defect.
+  //
+  // Length assertions first: a hand-transcribed digest that lost two characters
+  // still prints as a plausible-looking hex string and would make this
+  // comparison fail with no useful message. Pinning the length converts a
+  // silent transcription slip into a named error.
+  for (const [label, value] of [
+    ["G_AMOUNT", G_AMOUNT],
+    ["G_MM", G_MM],
+    ["G_COMMITMENT", G_COMMITMENT],
+    ["G_HIST_AMOUNT", G_HIST_AMOUNT],
+    ["G_HIST_MM", G_HIST_MM],
+    ["G_HIST_COMMITMENT", G_HIST_COMMITMENT],
+  ]) {
+    if (value.length !== 64 || !/^[0-9a-f]{64}$/.test(value)) {
+      console.log(`  x R4-02: ${label} is not a 64-character lowercase hex digest`);
+      fail++;
+    }
+  }
+  const histAmount = computeAmountCommitment(GB9, G_IN_RAW, G_MIN_OUT, 0x7c);
+  const histMm = computeMmAllowlistHash(G_MM_IDS, 0x7c);
+  const histJson = canonicalTerms({
+    domain: "shroudx.intent.commitment.v1",
+    intent_id: GB9,
+    market_id: "1",
+    outcome: "yes",
+    side: "buy",
+    expires_at: "2027-01-01T00:00:00Z",
+    amount_commitment: histAmount,
+    mm_allowlist_hash: histMm,
+  });
+  const histOuter = createHash("sha256")
+    .update(
+      Buffer.concat([
+        Buffer.from("shroudx.intent.commitment.v1", "utf8"),
+        Buffer.from([0x00]),
+        Buffer.from(G_SALT, "hex"),
+        Buffer.from([0x00]),
+        Buffer.from(histJson, "utf8"),
+      ]),
+    )
+    .digest("hex");
+  if (
+    histAmount === G_HIST_AMOUNT &&
+    histMm === G_HIST_MM &&
+    histOuter === G_HIST_COMMITMENT &&
+    gRecomputed !== G_HIST_COMMITMENT
+  ) {
+    console.log(
+      "  + R4-02: the superseded vector is reproduced exactly (0x7c inners under a 0x00 outer), and the corrected vector differs from it",
+    );
+    pass++;
+  } else {
+    console.log(
+      `  x R4-02: historical regression fixture does not reproduce: ${histAmount} / ${histMm} / ${histOuter}`,
+    );
+    fail++;
+  }
+
+  // (3b) All four outer/inner separator combinations must be DISTINCT.
+  //
+  // This is the assertion R5-D-03 lacked. In Revision 5 the gate recomputed the
+  // outer digest over hardcoded inner constants, so it could not tell a mixed
+  // artifact (correct outer, defective inner) from a correct one. Computing all
+  // four and requiring pairwise distinctness makes "the inners were actually
+  // used" a property of the gate rather than a hope. If a future edit made any
+  // inner separator parameter be ignored, two of these would collide.
+  const outerCombos = {
+    "0x00/0x00": recomputeCommitment(
+      {
+        domain: "shroudx.intent.commitment.v1",
+        intent_id: GB9,
+        market_id: "1",
+        outcome: "yes",
+        side: "buy",
+        expires_at: "2027-01-01T00:00:00Z",
+        amount_commitment: computeAmountCommitment(GB9, G_IN_RAW, G_MIN_OUT, 0x00),
+        mm_allowlist_hash: computeMmAllowlistHash(G_MM_IDS, 0x00),
+      },
+      G_SALT,
+      0x00,
+    ),
+    "0x00/0x7c": recomputeCommitment(
+      {
+        domain: "shroudx.intent.commitment.v1",
+        intent_id: GB9,
+        market_id: "1",
+        outcome: "yes",
+        side: "buy",
+        expires_at: "2027-01-01T00:00:00Z",
+        amount_commitment: computeAmountCommitment(GB9, G_IN_RAW, G_MIN_OUT, 0x7c),
+        mm_allowlist_hash: computeMmAllowlistHash(G_MM_IDS, 0x7c),
+      },
+      G_SALT,
+      0x00,
+    ),
+    "0x7c/0x00": recomputeCommitment(
+      {
+        domain: "shroudx.intent.commitment.v1",
+        intent_id: GB9,
+        market_id: "1",
+        outcome: "yes",
+        side: "buy",
+        expires_at: "2027-01-01T00:00:00Z",
+        amount_commitment: computeAmountCommitment(GB9, G_IN_RAW, G_MIN_OUT, 0x00),
+        mm_allowlist_hash: computeMmAllowlistHash(G_MM_IDS, 0x00),
+      },
+      G_SALT,
+      0x7c,
+    ),
+    "0x7c/0x7c": recomputeCommitment(
+      {
+        domain: "shroudx.intent.commitment.v1",
+        intent_id: GB9,
+        market_id: "1",
+        outcome: "yes",
+        side: "buy",
+        expires_at: "2027-01-01T00:00:00Z",
+        amount_commitment: computeAmountCommitment(GB9, G_IN_RAW, G_MIN_OUT, 0x7c),
+        mm_allowlist_hash: computeMmAllowlistHash(G_MM_IDS, 0x7c),
+      },
+      G_SALT,
+      0x7c,
+    ),
+  };
+  const comboValues = Object.values(outerCombos);
+  const allDistinct = new Set(comboValues).size === 4;
+  if (
+    allDistinct &&
+    outerCombos["0x00/0x00"] === G_COMMITMENT &&
+    outerCombos["0x00/0x7c"] === G_HIST_COMMITMENT
+  ) {
+    console.log(
+      "  + R4-02: all four separator combinations are pairwise distinct, and the mixed one is pinned to the published value",
+    );
+    pass++;
+  } else {
+    console.log(
+      `  x R4-02: separator combinations are not distinct or are mislabelled: ${JSON.stringify(outerCombos)}`,
+    );
+    fail++;
+  }
+
   // Independent path: the same terms serialised from a differently-ordered object must
   // yield the same digest. This is what makes "canonical" mean something.
-  const gObj = g ? g.public_terms : {};
+  // `gTerms` carries the RECOMPUTED inner digests, so this test cannot pass by
+  // inheriting a stale retained value.
+  const gObj = gTerms ?? {};
   const reordered = {
     mm_allowlist_hash: gObj.mm_allowlist_hash,
     amount_commitment: gObj.amount_commitment,

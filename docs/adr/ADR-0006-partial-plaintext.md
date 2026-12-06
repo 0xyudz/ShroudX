@@ -36,6 +36,25 @@ pending OQ-12**, and no commitment implementation may proceed. The §4.3.7 salt-
 **not approved**, and nothing here supports a claim of anonymity or complete erasure. See
 `31_COMMITMENT_AND_PRIVACY_VERIFICATION.md`.
 
+**Revision 6 note (2026-12-07) — implementation authorised; values still proposed.** The "on hold"
+clause was superseded: Revision 6 implemented the commitment (`packages/crypto`, 48 tests, 11/11
+mutants) and repaired the gate (124/124, 6/6 inner-preimage mutants, with the R5 blindness reproduced as
+a positive control). The hold on _treating the digest as settled_ remains. Specifically:
+
+- **D-044** — "the formula is authoritative, every preimage boundary uses `0x00`" — is
+  **`PROPOSED — PENDING REVIEW`**, not adopted. It changes a normative contract (the §4.3.5 vector, the
+  validator constants and the seed rows), so **OQ-12 stays open**.
+- The §4.3.7 reader matrix is **unchanged**: 3 yes / 6 no. What is new is a real-PostgreSQL verification
+  that the retention role holds **zero** privileges on `intent_commitments`, that the append-only
+  trigger refuses `DELETE`/`UPDATE`, and that the 32-byte salt `CHECK` is enforced (`docs/38`). That is
+  a **storage** control; there is still no route, query layer or policy code, so the matrix itself
+  remains `T1`.
+- **The salt is permanent and is never deleted.** No path deletes it, by design. Any statement that
+  salts are deleted after retention is false.
+- **This ADR is still not approved**, and nothing here supports a claim of anonymity, unlinkability or
+  complete erasure. The AEAD envelope and Ed25519 signatures this ADR describes are **unimplemented**
+  (TD-24), so the package is a commitment primitive, not a privacy layer.
+
 **Corrections in revision 3 (R3 findings from the cross-document review):**
 
 | #         | Finding                                                                                                                                                                                           | Where            |

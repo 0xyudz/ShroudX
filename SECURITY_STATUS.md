@@ -1,12 +1,49 @@
 # SECURITY_STATUS.md
 
-**Last updated:** 2026-12-06 (revision 5 — independent validation)
+**Last updated:** 2026-12-07 (revision 6 — bounded implementation revision)
 **Posture:** **Not production-ready.** No trading code exists yet; this records the security
 controls that are actually in place, the findings that constrain the design, and the gates that
 must pass before any mainnet use.
 
 Nothing here is a claim that the system is secure. It is a claim about what has been built and
 verified so far.
+
+**Revision 6 corrections and bounds.** Revision 6 shipped the commitment primitive and the AMM quote
+engine. Neither makes the system more secure in the sense of "safe to run"; both narrow what may be
+claimed, and one raises a new limitation:
+
+1. **A commitment primitive is not a privacy layer.** `packages/crypto` now computes and verifies the
+   two-level commitment (48 tests, 11/11 mutants). It has **no AEAD and no Ed25519** — the
+   `intent_secrets` envelope and MM signature verification specified in `docs/08` §4.1/§4.4 are
+   **unimplemented**. This is **TD-24**. Any statement that the envelope works, or that MM quotes are
+   authenticated, is unsupported.
+2. **The canonicalization decision is `PROPOSED — PENDING REVIEW` (D-044).** The formula is treated as
+   authoritative and every preimage boundary uses `0x00`, but this changes a normative contract and has
+   not been reviewed. **OQ-12 stays open**, and no receipt, seed row or on-chain memo may cite a
+   commitment digest as settled.
+3. **The R4-02 gate defect is fixed (R5-D-03).** The gate now derives both inner digests from their own
+   preimages and asserts all four separator combinations are pairwise distinct — **124/124**, with 6/6
+   inner-preimage mutants caught and the old blindness reproduced as a positive control.
+4. **The salt policy is still documentation, but the salt's storage is now verified on a real server.**
+   The reader matrix remains 3 yes / 6 no (reproduced from `08` §4.3.7). What is new: on a real
+   **PostgreSQL 19.0** server, the retention role holds **zero** privileges on `intent_commitments`,
+   the append-only trigger refuses `DELETE` and `UPDATE`, and the 32-byte salt `CHECK` rejects 16 and 33
+   bytes (`docs/38`). This is a storage control, not an access-control implementation — there is still
+   no route, no query layer and no policy code.
+5. **Two defects were found in Revision 6's own new gate** (R6-SELF-01): a privilege assertion that
+   passed **vacuously** because a cluster-global `CREATE ROLE` abort took all 18 GRANTs with it, and a
+   salt `CHECK` that could be deleted undetected. Both were caught by negative controls and fixed. They
+   are recorded because a green gate that cannot fail is the same defect class as R5-D-03.
+6. **The AMM engine is bit-exact against source, not the deployed program.** 1314 vectors match native
+   execution of the pinned source. Devnet and mainnet run **different bytecode**, and neither has been
+   compared with the port. **No BPF-parity claim is made**, and **OQ-1 stays open**.
+7. **The CI gaps are closed in the workflow file but not observed.** All gates are wired (17 in
+   `verify`, 19 named steps in `ci.yml`, plus a `real-postgres` job), and the EOL gate is no longer
+   vacuous. **But no CI run on the final SHA was observed.** Report `CI NOT VERIFIED ON FINAL SHA`.
+
+**Revision 6 adds no positive privacy claim.** Anonymity, complete erasure and trustlessness remain
+unclaimed. TD-24 means the storage-confidentiality story is _specified_ and _not implemented_, and this
+file says so rather than implying otherwise.
 
 **Revision 5 corrections and bounds.** The independent validation found **three defects in the
 commitment layer** and **two CI gaps**, and corrected two Phase-0 facts. None approves a security
@@ -104,7 +141,7 @@ conflicts with `NULL`). The "no plaintext persisted" position is also withdrawn 
 | **No `console.*` in server code**           | ESLint `no-console: error`                                                                                                                                                                                                                             | `pnpm run lint` exit 0                                                                                                                                         |
 | **No secrets in repo**                      | `.gitignore` excludes `.env`, `.env.*`, keypairs, `devnet-wallet*.json`; only `.env.example` is tracked and contains no values                                                                                                                         | `.env.example` reviewed; secret scan clean; verified nothing sensitive was staged before the first commit                                                      |
 | **Dependency audit gate**                   | `scripts/audit-deps.mjs` — fails on any critical, any un-allowlisted high, and any stale allowlist entry; fails closed if the audit cannot run                                                                                                         | **5/5 negative controls pass** (`pnpm run verify:audit:negtest`). Current: `critical=0, high=1` allowlisted                                                    |
-| **Schema invariant gate**                   | `scripts/validate-schema.mjs` — **119** behavioural assertions over the P2 DDL (uniqueness, transitions, retention, append-only, baseline state, tx_state matrix, composite-FK relationships, commitment preimage, archive-then-delete, fill contract) | **119 passed, 0 failed**, exit 0                                                                                                                               |
+| **Schema invariant gate**                   | `scripts/validate-schema.mjs` — **124** behavioural assertions over the P2 DDL (uniqueness, transitions, retention, append-only, baseline state, tx_state matrix, composite-FK relationships, commitment preimage, archive-then-delete, fill contract) | **119 passed, 0 failed**, exit 0                                                                                                                               |
 | **Schema gate has teeth**                   | `scripts/validate-schema.negtest.mjs` — **31** mutations, each removing one review-mandated guarantee, each required to fail **for the right reason**                                                                                                  | **31/31 behaved correctly**; each prints the assertion it broke, and a parse failure is rejected as a pass reason                                              |
 | **Salt cannot be deleted**                  | Three independent mechanisms: no statement in the retention job, no grant to `shroudx_retention`, and a `reject_mutation()` trigger on `intent_commitments`                                                                                            | `R3-02: retention role has NO privilege on permanent tables`; `R3-02: DELETE on intent_commitments rejected`; N-11                                             |
 | **Salt cannot be read by an MM**            | Reader table, not a slogan (D-037): the salt is not selected by any MM-facing route, is absent from receipts and from the public API, and every privileged read is audited (`commitment_salt.read`)                                                    | **`T1` — documentation only.** No route exists to test, and the app role holds the privilege directly (§7 open question 8). Enforced by banned-claim rule B-11 |
