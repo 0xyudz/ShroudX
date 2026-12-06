@@ -1,8 +1,8 @@
-# ADR-0004 (REVISED 4) — Settlement composition across four directions and three execution modes
+# ADR-0004 (REVISED 5) — Settlement composition across four directions and three execution modes
 
 **Status:** **ADOPTED (pending review) — NOT APPROVED.** This revision responds to the architecture
-review and the ten-finding review.
-**Date:** 2026-12-05
+review, the ten-finding review, and the Revision 5 independent validation.
+**Date:** 2026-12-05 (Revision 5 note added 2026-12-06)
 **Supersedes:** ADR-0004 (original), (revision 1) and (revision 2).
 
 **Retained from revision 1 (verified, not reopened):** `pm_amm::swap` requires the trader's **own**
@@ -15,10 +15,19 @@ is a material correction and it changes the quoting design — see §11.
 
 **Corrections in revision 4 (R4 findings from the ten-finding review):**
 
-| #                              | Finding                                                                                                                                                                                                                                                                                                                                                           | Where       |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **R4-08**                      | §4's prerequisite table was the **obsolete E1–E8 list**, including E5 "trader can create **both** YES and NO ATAs (~0.00204 SOL each)" and an E4 that was not conditional on the trader being the market creator. Replaced with the canonical E1–E12 (`13_DATABASE_DESIGN.md` §2.7.2); three ATAs, 6,117,840 lamports, charged only for accounts actually missing | §4, §7, §14 |
-| **Corrections in revision 3:** |
+| #         | Finding                                                                                                                                                                                                                                                                                                                                                           | Where       |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **R4-08** | §4's prerequisite table was the **obsolete E1–E8 list**, including E5 "trader can create **both** YES and NO ATAs (~0.00204 SOL each)" and an E4 that was not conditional on the trader being the market creator. Replaced with the canonical E1–E12 (`13_DATABASE_DESIGN.md` §2.7.2); three ATAs, 6,117,840 lamports, charged only for accounts actually missing | §4, §7, §14 |
+
+**Revision 5 note (R5-B, D-042) — no status change.** This ADR's §1 finding was re-validated against
+live devnet data and the canonical IDL: `pm_amm::swap` has **12 accounts, one signer, and three
+signer-owned ATAs**; a two-instruction/two-signer message compiles (703 bytes, `E2`); the MM still
+cannot fund the trader's AMM swap in one transaction, and the trader-as-delegate path needs a prior
+`approve`. **No settlement was simulated to program logic or confirmed** — the devnet faucet delivered
+0 SOL, so `E3`/`E4` are blocked. Settlement readiness remains `NOT VERIFIED`. See
+`30_SETTLEMENT_FEASIBILITY.md`.
+
+**Corrections in revision 3:**
 
 | #         | Finding                                                                                                                                                                              | Where    |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |

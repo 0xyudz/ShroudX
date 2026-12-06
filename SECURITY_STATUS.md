@@ -1,12 +1,37 @@
 # SECURITY_STATUS.md
 
-**Last updated:** 2026-12-06 (revision 4 — ten-finding review response)
+**Last updated:** 2026-12-06 (revision 5 — independent validation)
 **Posture:** **Not production-ready.** No trading code exists yet; this records the security
 controls that are actually in place, the findings that constrain the design, and the gates that
 must pass before any mainnet use.
 
 Nothing here is a claim that the system is secure. It is a claim about what has been built and
 verified so far.
+
+**Revision 5 corrections and bounds.** The independent validation found **three defects in the
+commitment layer** and **two CI gaps**, and corrected two Phase-0 facts. None approves a security
+control; two bound a privacy claim more narrowly:
+
+1. **R5-D-01 (high) — the commitment golden vector contradicts the formula.** §4.3.5's inner digests
+   reproduce only with `0x7c`; §4.3.1 mandates `0x00`. The outer digest reproduces only over the
+   wrong inners. **OQ-12 is open**, and the commitment layer is on hold (`D-043`). An erratum was
+   added; the formula and constants were not changed (`docs/31` §2).
+2. **R5-D-03 (high) — the R4-02 gate cannot detect it.** `validate-schema.mjs` hardcodes the inner
+   digests and recomputes only the outer. **119/119 is not evidence that §4.3.1 is correct**
+   (`docs/31` §3).
+3. **R5-D-02 (medium) — the salt-reader matrix is prose.** `packages/predict-adapter/src/index.ts`
+   is `export {}`; per process rule 9 the MM-facing and public-API rows are `T1`, not controls
+   (`docs/31` §5).
+4. **R5-E-01/02 — three gates are unwired and `verify:eol` is vacuous in CI.** A regression that
+   only `verify:audit:negtest`, `verify:claims:selftest` or `verify:eol` would catch does not fail
+   the build (`docs/32` §4).
+5. **R5-DOC-01 — the recorded upgrade authorities were fixture constants, not chain reads.** Corrected
+   in `00`, `04`, `05`. The live devnet authority is `ETGKSFc7…`; mainnet is `2TBg1fas…`.
+6. **R5-A / R5-B bound two capabilities.** The exact quote is bit-exact in a harness but not built;
+   the settlement graph is `E1`/`E2` but `E3`/`E4` are blocked. **Neither is a security claim.**
+
+**Revision 5 adds no positive privacy claim.** Anonymity, complete erasure and trustlessness remain
+unclaimed, and R5-D-02 reinforces that the salt policy is currently documentation.
 
 **Revision 4 corrections.** Ten findings were reproduced against the revision-3 tree. **Four of them
 were claims in this file, or in documents this file summarises, that were not true** — and all four

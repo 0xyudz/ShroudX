@@ -275,6 +275,17 @@ asserts equality with `d9218c85…` (`scripts/validate-schema.mjs`, assertion "R
 reproduces"), and negative control N-29 shows the assertion fails when the retained preimage stops
 being bound to the retained digests. It is **not** `E2` — no on-chain transaction has carried it.
 
+> **R5-D-01 erratum (Revision 5, 2026-12-06).** The two inner digests above are **not** the output of
+> the §4.3.1 formula as written. They reproduce only when the field separator is `0x7c` (`|`); §4.3.1
+> mandates `0x00`. The outer digest `d9218c85…` reproduces only because it is computed over these
+> published inner values; the outer digest over the **formula-derived** inners is
+> `fc40892aed0bf932806cdd9f0d7f3f893e2e622ed6ba3d69c4567ba12b4d1ba0`. The vector therefore mixes two
+> separator conventions and must **not** be used as a test oracle until the contradiction is resolved.
+> The formula and the published constants were deliberately left unchanged in this revision: choosing
+> which side to correct changes `D-036`, the validator fixtures and the database seed rows, and is a
+> reviewed decision. See `31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` §2 (the defect) and §3 (the gate
+> blind spot that let it pass).
+
 #### 4.3.6 What must survive retention, and what does not
 
 | Preimage input                                         | Survives in                                                   | Destroyed by                                |

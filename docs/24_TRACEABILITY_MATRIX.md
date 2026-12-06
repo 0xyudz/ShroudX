@@ -1,4 +1,4 @@
-# 24 — FINDING-TO-DOCUMENT TRACEABILITY MATRIX (REVISED 4)
+# 24 — FINDING-TO-DOCUMENT TRACEABILITY MATRIX (REVISED 5)
 
 **Status:** review response artifact. Every finding from the architecture review is listed with the
 document(s) that resolve it, the exact section, and the **evidence tier** of the resolution.
@@ -6,6 +6,20 @@ document(s) that resolve it, the exact section, and the **evidence tier** of the
 **Purpose.** A review response is only credible if each finding can be traced to a specific change
 and that change can be verified. This matrix is that trace. Where a finding is **not** fully closed,
 it says so and names the open question rather than claiming resolution.
+
+**Revision 5 changes to this document:**
+
+| #   | Change                                                                                                                                                                                                                                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **New §4.2 with ten Revision 5 rows** — the five workstream dispositions (A quote, B settlement, C PostgreSQL, D commitment covered by three findings, E CI covered by two). Each row records what was **executed** and the tier it actually reached, never promoted |
+| 2   | **§7 recounted 115 → 125.** Four new buckets are introduced because the R5 statuses do not fit the R4 vocabulary: `Verified with limitations`, `Blocked`, `Not verified`, and `Recorded observation`. The mapping is stated so a reviewer can redo it                |
+| 3   | **§8 gains the Revision 5 file table** — the five new reports and the six documents corrected; no source code and no gate changed                                                                                                                                    |
+| 4   | **No evidence tier was promoted.** R5-A and R5-B reach `T2`/`E1`–`E2`; R5-C is `Blocked`; R5-D-01/02/03 and R5-E-01/02 are `Not verified`. **No row is `E3` or `E4`**                                                                                                |
+| 5   | **No approval state changed and no open question was closed.** OQ-1 is "resolved in principle, not closed"; OQ-12 is added. Three ADRs remain `ADOPTED (pending review)`                                                                                             |
+
+**What revision 5 did _not_ do:** it did not close a single open question, did not promote any
+evidence tier, did not add an `E3`/`E4` claim, and did not approve any ADR. Workstream C is blocked on
+an absent PostgreSQL server.
 
 **Revision 4 changes to this document:**
 
@@ -233,6 +247,31 @@ the schema level by executed SQL against PGlite; R4-06, R4-07, R4-08 and R4-10 a
 corrections whose only mechanical control is the banned-claim gate. R4-08's prerequisite list remains
 **source-inspected, not executed** (OQ-10, OQ-11).
 
+### 4.2 Revision 5 — independent validation against the real program, database and CI
+
+Revision 5 is not a design change. It re-tested the Revision 4 design against the actual PREDICT
+program, a PostgreSQL runtime and the CI harness. Each row records what was **executed** and what it
+does and does not prove. A row is never promoted because a document was edited.
+
+| #             | Finding / probe                                          | What was actually observed                                                                                                                                                                                                                                                                                               | Resolution / disposition                                                                                                                                                     | Where                                  | Tier                                                                                                                                                   | Status                                           |
+| ------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| **R5-A**      | OQ-1: can an exact AMM quote be produced?                | The verbatim `pm_math.rs`/`lut.rs`/`accrual.rs` were compiled and executed, and an independent JS `BigInt` port matched **40/40** vectors across all six directions (plus 80/80 LUT vectors). `fixed` 1.28.0 I80F48 `Mul`/`Div` **truncate**. No production port exists (`predict-adapter/src/index.ts` is `export {}`). | Approach A (exact integer port) is the proven direction; simulation (B) and conservative bound (C) are `REJECTED` as the quoting primitive. **OQ-1 stays open.** D-041       | `29`; OQ-1; D-041                      | **T2** (40/40) + **T3** for the arithmetic semantics (round-to-nearest diverges on two discriminating vectors). **Not `E2`/`E3`/`E4`**                 | **Verified with limitations; OQ-1 open**         |
+| **R5-B**      | Settlement accounts and signers against the real program | `pm_amm::swap` has **12 accounts, one signer, three signer-owned ATAs**; a two-instruction/two-signer message compiles (703 B, `E2`); the delegate path needs a prior `approve`. The MM cannot fund the trader's AMM swap in one transaction.                                                                            | Re-confirms W-001. Two-signer same-tx settlement is expressible only when each instruction's authority signs its own accounts. Settlement readiness is `NOT VERIFIED`. D-042 | `30`; D-042; `ADR-0004`                | **E1** (IDL + builder) + **E2** (compiled message). Simulation returned `InvalidAccountForFee` before program logic — not `E3` about the swap; no `E4` | **Verified with limitations; E3/E4 blocked**     |
+| **R5-C**      | PostgreSQL runtime and concurrency                       | No `psql`, `pg_ctl`, `postgres`, `docker`, `podman` or `pg_isready`; no service; port 5432 closed. Only **PGlite 0.6.1**. Concurrency (P2-Q3/P2-Q4/P2-Q10) cannot be exercised.                                                                                                                                          | Production DB readiness is `BLOCKED`. PGlite results are not PostgreSQL results. A reproducible server procedure is documented. **P2 DB not approved.**                      | `32` §6; `33` §4; TD-22                | **T2** only for PGlite. **No PostgreSQL server result exists**                                                                                         | **Blocked**                                      |
+| **R5-D-01**   | §4.3.5 golden vector vs §4.3.1 formula                   | The published inner digests reproduce only with separator `0x7c`; §4.3.1 mandates `0x00`. Outer over published inners `d9218c85…` (matches); over formula-derived inners `fc40892a…` (does not). The vector mixes two conventions.                                                                                       | Erratum added to `08` §4.3.5; formula and constants **not** changed. New **OQ-12**; **D-043**.                                                                               | `31` §2; `08` §4.3.5; OQ-12; D-043     | **T2** (independent recomputation: 21 pass / 5 fail / 3 findings)                                                                                      | **Not verified — defect recorded, open (OQ-12)** |
+| **R5-D-02**   | §4.3.7 salt-reader matrix                                | The nine-row reader table is prose. `packages/predict-adapter/src/index.ts` is `export {}`; no route, query or policy code exists.                                                                                                                                                                                       | Per process rule 9 this is `T1`, not a control. The retention-role grant **is** a real mechanism; the MM-facing and public-API rows are not.                                 | `31` §5; `08` §4.3.7                   | **T1** (documentation only)                                                                                                                            | **Not verified — documentation-only, recorded**  |
+| **R5-D-03**   | R4-02 gate sensitivity to the inner formula              | `validate-schema.mjs` hardcodes `G_AMOUNT`/`G_MM` and recomputes only the **outer** digest. It reports "golden vector reproduces" while the inner digests are wrong.                                                                                                                                                     | `119/119` is not evidence that §4.3.1 is correct. Gate may not be strengthened until OQ-12 is decided.                                                                       | `31` §3; `scripts/validate-schema.mjs` | **T1** (source inspection of the gate)                                                                                                                 | **Not verified — gate blind, open (OQ-12)**      |
+| **R5-DOC-01** | Recorded upgrade authorities                             | `7xBof5ADwU75DQU9MarHyRi4WEJ74on13SRUbNCM5ce` is `const W1` in `scripts/validate-schema.mjs` — a fixture, not a chain read. Direct `ProgramData` reads returned devnet `ETGKSFc7…` and mainnet `2TBg1fas…`.                                                                                                              | Corrected in `00`, `04`, `05`, each with an explicit correction note.                                                                                                        | `00` §5; `04`; `05` §2.1               | **T1** correction; the chain read is the source                                                                                                        | **Closed as a correction**                       |
+| **R5-OBS-01** | Devnet market-count drift                                | A fresh `getProgramAccounts` counted **9,785** accounts of `dataSize 443` (1,288 live), against the 8,070 recorded on 2026-12-05. Neither query is archived.                                                                                                                                                             | Recorded as an observation, not a correction. Affects no quote or settlement claim.                                                                                          | `05` §2.1                              | **T1** observation                                                                                                                                     | **Recorded observation — no claim affected**     |
+| **R5-E-01**   | Gates defined but not run                                | `verify:audit:negtest` (5/5), `verify:claims:selftest` (32/32) and `verify:eol` pass individually but are **not** in `verify` or `ci.yml`.                                                                                                                                                                               | Reported as passing and as **not part of the green build**.                                                                                                                  | `32` §4.1                              | **T2** individually; **not executed by CI**                                                                                                            | **Not verified — three gates unwired**           |
+| **R5-E-02**   | `verify:eol` in CI                                       | `scripts/check-index-eol.mjs` reads `git diff --cached`; a fresh CI checkout stages nothing, so it checks 0 files and passes unconditionally.                                                                                                                                                                            | The EOL check is a local pre-commit helper, **not** a CI control, and is not invoked by `ci.yml`.                                                                            | `32` §4.2                              | **T1** (source inspection of the gate)                                                                                                                 | **Not verified — vacuous in CI**                 |
+
+**What revision 5 does not close.** R5-A and R5-B are `VERIFIED WITH LIMITATIONS` at `T2`/`E1`–`E2`:
+they prove the math and the account graph, not the deployed program or a production port. R5-C is
+`BLOCKED` on an absent environment. R5-D-01/02/03 and R5-E-01/02 are `NOT VERIFIED`. **No row is `E3`
+or `E4`; no transaction was submitted or confirmed.** The two `Closed as a correction` / `Recorded
+observation` rows are documentation corrections, not capability proofs.
+
 ## 5. SYSTEM_ARCHITECTURE.md synchronization
 
 | #         | Review finding                                                                                                                                                              | Resolution                                                                                                                                                                                                                     | Where                                | Tier                                                                           | Status                                                 |
@@ -260,31 +299,36 @@ corrections whose only mechanical control is the banned-claim gate. R4-08's prer
 
 ## 7. Summary by status
 
-Counted mechanically from the **115** rows in §1–§6 **plus §3.1 and §4.1** (every row whose status
-cell resolves to one of the buckets below). Counts by section: §1 = 13, §2 = 15, §3 = 17, §3.1 = 18,
-§4 = 29, **§4.1 = 10**, §5 = 10, §6 = 3.
+Counted mechanically from the **125** rows in §1–§6 **plus §3.1, §4.1 and §4.2** (every row whose
+status cell resolves to one of the buckets below). Counts by section: §1 = 13, §2 = 15, §3 = 17,
+§3.1 = 18, §4 = 29, §4.1 = 10, **§4.2 = 10**, §5 = 10, §6 = 3.
 
-| Status                                                                           | Count   | Note                                                                                                                                                    |
-| -------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Closed — resolved, no residual**                                               | 78      | Includes rows closed with a disclosed residual gap (TD-14, TD-17, OQ-8, OQ-9, P2-Q7, T-17, the X.17 backup horizon). Revision 4 added R4-01/03/05/09    |
-| **Closed as design — unverified at E3/E4, blocked on TD-11/TD-16**               | 13      | Concurrency, the 22-cell settlement matrix, the salt's permanence, R4-02's 90-day amount recoverability, R4-04's scheduling                             |
-| **Closed as a correction — the capability gap is escalated as an open question** | 19      | The exact-quote defect (OQ-1), plus revision 4's R4-06 (salt reader table), R4-07 (provenance classes, OQ-7), R4-10 (five operations, no erasure claim) |
-| **Closed as a withdrawal — a false claim removed, with the honest limit**        | 2       | Rows 8.7 and 8.10                                                                                                                                       |
-| **Re-confirmed, no defect found**                                                | 2       | Check A (routing/quote integrity) and Check D (evidence discipline) — audited, nothing to change                                                        |
-| **Open — genuinely unresolved, tracked as an open question**                     | 1       | **R4-08 only** — the E1–E12 prerequisite list is source-inspected, not executed (OQ-10, OQ-11)                                                          |
-| **Total**                                                                        | **115** |                                                                                                                                                         |
+| Status                                                                           | Count   | Note                                                                                                                                                 |
+| -------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Closed — resolved, no residual**                                               | 78      | Includes rows closed with a disclosed residual gap (TD-14, TD-17, OQ-8, OQ-9, P2-Q7, T-17, the X.17 backup horizon). Revision 4 added R4-01/03/05/09 |
+| **Closed as design — unverified at E3/E4, blocked on TD-11/TD-16**               | 13      | Concurrency, the 22-cell settlement matrix, the salt's permanence, R4-02's 90-day amount recoverability, R4-04's scheduling                          |
+| **Closed as a correction — the capability gap is escalated as an open question** | 20      | The exact-quote defect (OQ-1), revision 4's R4-06/07/10, and revision 5's **R5-DOC-01** (fixture authorities)                                        |
+| **Closed as a withdrawal — a false claim removed, with the honest limit**        | 2       | Rows 8.7 and 8.10                                                                                                                                    |
+| **Re-confirmed, no defect found**                                                | 2       | Check A (routing/quote integrity) and Check D (evidence discipline) — audited, nothing to change                                                     |
+| **Open — genuinely unresolved, tracked as an open question**                     | 1       | **R4-08 only** — the E1–E12 prerequisite list is source-inspected, not executed (OQ-10, OQ-11)                                                       |
+| **Verified with limitations — executed at `T2` / `E1`–`E2`, not at `E3`/`E4`**   | 2       | **R5-A** (40/40 bit-exact harness) and **R5-B** (12-account graph + compiled message)                                                                |
+| **Blocked — the environment to execute does not exist**                          | 1       | **R5-C** — no PostgreSQL server; PGlite only                                                                                                         |
+| **Not verified — a defect or gap is recorded and remains open**                  | 5       | **R5-D-01/02/03** (commitment vector, salt matrix, gate) and **R5-E-01/02** (unwired gates, vacuous EOL)                                             |
+| **Recorded observation — no claim affected**                                     | 1       | **R5-OBS-01** — devnet market-count drift                                                                                                            |
+| **Total**                                                                        | **125** |                                                                                                                                                      |
 
 **How these numbers were produced (so a reviewer can redo it).** `.scratch/r4-count-trace.mjs` reads
-every table row in §1–§6, §3.1 and §4.1, skips separator and header rows, takes the **last cell** as
-the status, strips markdown emphasis, and matches the leading words. The mapping is:
+every table row in §1–§6, §3.1, §4.1 and §4.2, skips separator and header rows, takes the **last cell**
+as the status, strips markdown emphasis, and matches the leading words. The mapping is:
 `Closed as a correction` → correction, `Closed as design` → design, `Closed as a withdrawal` →
-withdrawal, `Open` → open, `Re-confirmed` → re-confirmed, any other `Closed` → closed. Order matters
-(correction, design and withdrawal are checked before the generic `Closed`, and `Open` before
-`Closed`). The script's output for revision 4 is
-`{"1":13,"2":15,"3":17,"3.1":18,"4":29,"4.1":10,"5":10,"6":3}` and
-`{closed:78, design:13, correction:19, withdrawal:2, reconfirmed:2, open:1}`. This is the fourth time
-these counts have been wrong; they are derived rather than estimated, and the derivation is written
-down.
+withdrawal, `Open` → open, `Re-confirmed` → re-confirmed, `Verified with limitations` → verified,
+`Blocked` → blocked, `Not verified` → not-verified, `Recorded observation` → observation, any other
+`Closed` → closed. Order matters (the specific prefixes are checked before the generic `Closed`, and
+`Open`/`Not verified` before `Closed`). The script's output for revision 5 is
+`{"1":13,"2":15,"3":17,"3.1":18,"4":29,"4.1":10,"4.2":10,"5":10,"6":3}` and
+`{closed:78, design:13, correction:20, withdrawal:2, reconfirmed:2, open:1, verified:2, blocked:1,
+notVerified:5, observation:1}`. This is the fourth time these counts have been wrong; they are derived
+rather than estimated, and the derivation is written down.
 
 **Exactly one row is `Open`, and it is open on purpose.** **R4-08** cannot be closed by editing
 documents: it asks whether the prerequisite list covers _every_ account the composition needs, and
@@ -300,6 +344,14 @@ evidence), **OQ-8** (encrypt the remaining plaintext), **OQ-9** (commitment cons
 (physical separation of `intent_commitments`), **P2-Q10** (MM inventory reservation), **OQ-10** and
 **OQ-11**. `25_OPEN_QUESTIONS.md` is where they are tracked; a `Closed` row above does not mean the
 question is answered, only that the _documents_ no longer assert the defect.
+
+**Revision 5 does not use the `Closed` bucket for work it did not finish.** The five `Not verified`
+rows are open defects, not corrections: R5-D-01 and R5-D-03 are held together by **OQ-12** (which of
+the formula or the vector is authoritative), R5-D-02 is a documentation-only policy (`T1`), and
+R5-E-01/02 are CI wiring gaps. The two `Verified with limitations` rows (R5-A, R5-B) are the strongest
+results in the revision and are still not `Closed`, because a harness and a compiled message are not
+the deployed program. The `Blocked` row (R5-C) has no result at all — it records the absence of a
+PostgreSQL server, not a failure of the schema.
 
 **Revision 3 added 37 rows and changed the status vocabulary.** The first revision-3 pass added 27
 (§1–§6 and X.1–X.8); the cross-reference sweep then added **10 more** (X.9–X.18) after auditing the
@@ -332,7 +384,35 @@ withdrawal rows here, because their correction is a document edit rather than a 
 
 ## 8. Documents changed in this revision
 
-**Revision 4 (current).** **Thirty-three files changed**: fifteen `docs/*.md`, **nine ADRs**, four
+**Revision 5 (current).** **Twenty-one files changed**: five new reports, eight documents corrected,
+three ADRs annotated, the docs index, and four root status documents. **No source code was added, no
+gate was changed, and no ADR status moved.**
+
+| File                                             | Change                                                                                                     | Finding              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | -------------------- |
+| `docs/29_AMM_QUOTE_FEASIBILITY.md`               | **New.** Workstream A: exact algorithm, bit-exact proof, A/B/C evaluation, OQ-1 status, reproduction       | R5-A, OQ-1           |
+| `docs/30_SETTLEMENT_FEASIBILITY.md`              | **New.** Workstream B: 12-account graph, single signer, two-signer message, delegate path, `E3`/`E4` block | R5-B                 |
+| `docs/31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` | **New.** Workstream D: R5-D-01/02/03, what passes, reproduction                                            | R5-D-01/02/03        |
+| `docs/32_CI_AND_EVIDENCE_AUDIT.md`               | **New.** Workstream E: gates, fail-closed proofs, CI gaps, reproducibility                                 | R5-E-01/02           |
+| `docs/33_REVISION_5_REPORT.md`                   | **New.** Aggregate report including Workstream C                                                           | all                  |
+| `docs/08_PRIVACY_MODEL.md`                       | R5-D-01 erratum under §4.3.5; formula and constants unchanged                                              | R5-D-01              |
+| `docs/00_REPOSITORY_AUDIT.md`                    | Corrected upgrade authorities + R5-DOC-01 note                                                             | R5-DOC-01            |
+| `docs/04_SECURITY_FINDINGS.md`                   | Corrected upgrade authorities + R5-DOC-01 note                                                             | R5-DOC-01            |
+| `docs/05_INTEGRATION_VERIFICATION_PM_AMM.md`     | Corrected upgrade authorities + R5-DOC-01 + R5-OBS-01 notes                                                | R5-DOC-01, R5-OBS-01 |
+| `docs/25_OPEN_QUESTIONS.md`                      | OQ-1 status recorded; OQ-12 added                                                                          | R5-A, R5-D-01        |
+| `docs/26_DECISION_LOG.md`                        | D-041…D-043, W-024, DF-013, process rule 10, §5 approval state                                             | all                  |
+| `docs/24_TRACEABILITY_MATRIX.md`                 | This document: §4.2 rows, §7 recount, §8 table                                                             | all                  |
+| `docs/02_TECHNICAL_DEBT.md`                      | TD-21…TD-23; PD-5 overstatement figure replaced with measured values                                       | R5-A, R5-C, R5-E     |
+| `docs/adr/ADR-0002-predict-sdk-path.md`          | Revision 5 note: no exact SDK quote helper; OQ-1 direction is a first-party port                           | R5-A                 |
+| `docs/adr/ADR-0004-settlement-composition.md`    | Revision 5 note: R5-B re-validation; `E3`/`E4` blocked                                                     | R5-B                 |
+| `docs/adr/ADR-0006-partial-plaintext.md`         | Revision 5 note: R5-D-01/02/03; commitment layer on hold pending OQ-12                                     | R5-D-01/02/03        |
+| `docs/README.md`                                 | Revision 5 index and status line                                                                           | all                  |
+| `IMPLEMENTATION_STATUS.md`                       | Revision 5 workstream table; P2 marked PGlite-only                                                         | all                  |
+| `SECURITY_STATUS.md`                             | Revision 5 corrections and bounds                                                                          | R5-D-01/02/03, R5-E  |
+| `TESTING_STATUS.md`                              | Revision 5 probe results by engine and tier                                                                | all                  |
+| `CHANGELOG.md`                                   | Revision 5 entry                                                                                           | all                  |
+
+**Revision 4 (retained for provenance).** **Thirty-three files changed**: fifteen `docs/*.md`, **nine ADRs**, four
 root status documents, one new report, three scripts and one data file. Every change answers a specific
 R4 finding or is a direct consequence of one; nothing was changed "for consistency" without a
 finding behind it.
@@ -428,6 +508,14 @@ validator scripts, `package.json`.
   `08_PRIVACY_MODEL.md` §9, and **none of them exists yet**. Rows marked `T3` above are `T3` for the
   schema layer only, and each such row's residual note says so.
 
+- **It does not claim the Revision 5 probes are reproducible from CI.** Workstream A's bit-exact
+  comparison needs the pinned Rust repo and a toolchain; Workstream B's settlement probes need a
+  funded devnet wallet; Workstream C has no server at all. They are reproducible **by procedure**
+  (each report carries commands), not by the green build. `29`–`33` state this in their own words.
+- **It does not claim PostgreSQL verification.** `verify:schema` runs against PGlite 0.6.1. PGlite is
+  single-connection, so concurrency is not exercised, and it is not the engine production will run.
+  `R5-C` is `Blocked`, not passed.
+
 - **It does not claim the documents are now internally consistent because a row says "Closed".**
   X.9–X.18 exist because pass 1 left ten documents asserting the defects the ADRs had already fixed.
   A "Closed" row means _the named documents were edited and re-read_; it is not proof that no
@@ -435,7 +523,7 @@ validator scripts, `package.json`.
   sweeps share one failure mode: they stop when the searcher is satisfied.
 
   A text-search gate now backs this claim mechanically:
-  `scripts/check-banned-claims.mjs` (15 rules, 43 files, 155 reviewed baseline entries, 7 negative
+  `scripts/check-banned-claims.mjs` (15 rules, 48 files, 155 reviewed baseline entries, 7 negative
   controls, 32 self-test fixtures) runs in `pnpm run verify`. It is a **ratchet**, not a proof: it
   fails on a new occurrence of a withdrawn phrase and on a stale baseline entry, but it cannot detect
   a **paraphrase**, and it covers `*.md` only. So the consistency claim is now durable against

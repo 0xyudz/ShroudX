@@ -1,7 +1,7 @@
-# ADR-0006 (REVISED 4) — Sensitive-data inventory and lifecycle
+# ADR-0006 (REVISED 5) — Sensitive-data inventory and lifecycle
 
-**Status:** **ADOPTED (pending review) — NOT APPROVED.** Supersedes ADR-0006 (revisions 1–3).
-**Date:** 2026-12-05
+**Status:** **ADOPTED (pending review) — NOT APPROVED.** Supersedes ADR-0006 (revisions 1–4).
+**Date:** 2026-12-05 (Revision 5 note added 2026-12-06)
 **Scope:** every persisted table and artifact that can contain intent terms — not only
 `trading_intents`.
 
@@ -20,13 +20,23 @@
 
 **Corrections in revision 4 (R4 findings from the ten-finding review):**
 
-| #                                                                           | Finding                                                                                                                                                                                                                                                                                                                           | Where                |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| **R4-02**                                                                   | §7.2 described the commitment as "a salted hash" without ever specifying the fields, ordering, encoding, domain separation or salt handling — so two implementations could not agree. §7.2 now points at the one canonical construction in `08_PRIVACY_MODEL.md` §4.3.1, and §3.2.1's salt policy was rewritten around it         | §7.2, §3.2.1, §5.1.1 |
-| **R4-06**                                                                   | "The salt never leaves the platform" was false: `GET /api/intents/:id/commitment` returns it to the owning trader. The claim is **withdrawn**; §5.1.1 is now a nine-row reader table, and a non-owning trader gets `404`, not `403`                                                                                               | §5.1.1               |
-| **R4-07**                                                                   | §3.7 called every receipt field "on-chain observable". Three are not: `amm_baseline_out_raw`, `price_improvement_raw`/`improvement_bps` and the `receipt_verifications` rows are SHROUDX-COMPUTED. New §3.7.1/§3.7.2 give the four provenance classes and a field-by-field table; `baselineIndependentlyVerifiable` stays `false` | §3.7.1, §3.7.2       |
-| **R4-10**                                                                   | "Purged" was used to mean four different operations. §3.2.1 now distinguishes wallet-field purge (yes), pseudonymisation (partially), anonymisation (**no**) and complete erasure (**no**), and lists the linkage that survives                                                                                                   | §3.2.1               |
-| **Corrections in revision 3 (R3 findings from the cross-document review):** |
+| #         | Finding                                                                                                                                                                                                                                                                                                                           | Where                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| **R4-02** | §7.2 described the commitment as "a salted hash" without ever specifying the fields, ordering, encoding, domain separation or salt handling — so two implementations could not agree. §7.2 now points at the one canonical construction in `08_PRIVACY_MODEL.md` §4.3.1, and §3.2.1's salt policy was rewritten around it         | §7.2, §3.2.1, §5.1.1 |
+| **R4-06** | "The salt never leaves the platform" was false: `GET /api/intents/:id/commitment` returns it to the owning trader. The claim is **withdrawn**; §5.1.1 is now a nine-row reader table, and a non-owning trader gets `404`, not `403`                                                                                               | §5.1.1               |
+| **R4-07** | §3.7 called every receipt field "on-chain observable". Three are not: `amm_baseline_out_raw`, `price_improvement_raw`/`improvement_bps` and the `receipt_verifications` rows are SHROUDX-COMPUTED. New §3.7.1/§3.7.2 give the four provenance classes and a field-by-field table; `baselineIndependentlyVerifiable` stays `false` | §3.7.1, §3.7.2       |
+| **R4-10** | "Purged" was used to mean four different operations. §3.2.1 now distinguishes wallet-field purge (yes), pseudonymisation (partially), anonymisation (**no**) and complete erasure (**no**), and lists the linkage that survives                                                                                                   | §3.2.1               |
+
+**Revision 5 note (R5-D-01/02/03, D-043) — no status change.** This ADR points at
+`08_PRIVACY_MODEL.md` §4.3.1 as the one canonical commitment. Revision 5 found that §4.3.5's published
+golden vector is **not** reproducible from §4.3.1 (`0x7c` vs `0x00` separator), and that the R4-02 gate
+recomputes only the outer digest over hardcoded inner constants. **The commitment layer is on hold
+pending OQ-12**, and no commitment implementation may proceed. The §4.3.7 salt-reader matrix remains
+`T1` (documentation-only) because `packages/predict-adapter/src/index.ts` is `export {}`. This ADR is
+**not approved**, and nothing here supports a claim of anonymity or complete erasure. See
+`31_COMMITMENT_AND_PRIVACY_VERIFICATION.md`.
+
+**Corrections in revision 3 (R3 findings from the cross-document review):**
 
 | #         | Finding                                                                                                                                                                                           | Where            |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |

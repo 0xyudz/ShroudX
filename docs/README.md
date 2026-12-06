@@ -2,10 +2,10 @@
 
 Codename only. The product name has **not** been approved.
 
-**Status: Phase 0–3 complete; Phase 2 (architecture) revised twice in response to review (revision 3,
-then revision 4). No implementation code has been written.** Implementation begins only after
-architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6). **No document in this repository is
-`APPROVED`** — see `26_DECISION_LOG.md` §5.
+**Status: Phase 0–3 complete; Phase 2 (architecture) revised four times in response to review
+(revision 3, revision 4, then the revision 5 independent validation). No implementation code has been
+written.** Implementation begins only after architecture approval (see `19_IMPLEMENTATION_ROADMAP.md`
+§6). **No document in this repository is `APPROVED`** — see `26_DECISION_LOG.md` §5.
 
 ## Phase 0 — Audit
 
@@ -51,7 +51,30 @@ architecture approval (see `19_IMPLEMENTATION_ROADMAP.md` §6). **No document in
 | `22_P2_REVIEW_PACKAGE.md`      | **P2 approval request** — DDL, relationships, constraints, migration              |
 | `23_SPONSOR_REQUIREMENTS.md`   | **Verified sponsor bounty text** — the citation for every sponsor-driven decision |
 
-## Review response (revision 4 — current)
+## Review response (revision 5 — current)
+
+Revision 5 is an **independent validation** of the revision-4 design against the real PREDICT pm-AMM
+program, a PostgreSQL runtime, and the CI harness. It changes no design and approves nothing. Read the
+report first, then the workstream it points at.
+
+| Doc                                         | Contents                                                                                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `33_REVISION_5_REPORT.md`                   | **Start here.** All five workstreams, dispositions, the changed-file list, Workstream C (`BLOCKED`), and a reviewer checklist                                               |
+| `29_AMM_QUOTE_FEASIBILITY.md`               | **Workstream A.** Exact swap algorithm; a JS port bit-exact against the verbatim Rust on 40/40 vectors; Approaches B/C rejected; **OQ-1 resolved in principle, not closed** |
+| `30_SETTLEMENT_FEASIBILITY.md`              | **Workstream B.** 12-account `swap` graph, one signer, three signer-owned ATAs, two-signer message compiled (`E2`), delegate path; `E3`/`E4` blocked on an unfunded wallet  |
+| `31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` | **Workstream D.** R5-D-01 (the golden vector contradicts the formula), R5-D-02 (salt matrix is prose), R5-D-03 (the gate is blind to the inner digests); **OQ-12**          |
+| `32_CI_AND_EVIDENCE_AUDIT.md`               | **Workstream E.** Gate inventory, observed fail-closed behaviour, R5-E-01 (three gates unwired) and R5-E-02 (`verify:eol` is vacuous in CI)                                 |
+| `24_TRACEABILITY_MATRIX.md`                 | Every finding → the doc that resolves it, with a tier. **125 rows**; the R5 rows are in §4.2                                                                                |
+| `25_OPEN_QUESTIONS.md`                      | OQ-1…OQ-12, P2-Q1…P2-Q10 — what is undecided, what evidence closes it, what is blocked while it stays open                                                                  |
+| `26_DECISION_LOG.md`                        | D-001…D-043, W-001…W-024 (withdrawn claims, kept so they cannot return), DF-001…DF-013 (deferrals), process rule 10                                                         |
+
+**Revision 5 closed no open question, promoted no evidence tier, and submitted no transaction.** The
+headline is deliberately mixed: Approach A is **bit-exact in a harness** (40/40) but has **no production
+port**; the settlement graph is confirmed at `E1`/`E2` but `E3`/`E4` are blocked; **PostgreSQL is
+`BLOCKED`** (PGlite only); the commitment specification has **three recorded defects**; and three CI
+gates are unwired. **OQ-1 is resolved in principle, not closed. OQ-12 is open. Nothing is `APPROVED`.**
+
+## Review response (revision 4 — retained for provenance)
 
 These documents exist to make the review answerable. Read them together, starting with the report.
 
@@ -96,9 +119,10 @@ separate for exactly that reason. Full definitions: `24_TRACEABILITY_MATRIX.md` 
 
 ## ADRs
 
-`adr/ADR-0001` modular monolith · `ADR-0002` web3.js v1 path · `ADR-0003` PGlite/Postgres ·
-`ADR-0004` settlement composition (**REVISED 4, not approved**) ·
-`ADR-0005` privacy construction · `ADR-0006` sensitive-data inventory (**REVISED 4, not approved**) ·
+`adr/ADR-0001` modular monolith · `ADR-0002` web3.js v1 path (Revision 5 note: no exact SDK quote
+helper; OQ-1 direction is a first-party port) · `ADR-0003` PGlite/Postgres ·
+`ADR-0004` settlement composition (**REVISED 5, not approved**) ·
+`ADR-0005` privacy construction · `ADR-0006` sensitive-data inventory (**REVISED 5, not approved**) ·
 `ADR-0007` MM authentication · `ADR-0008` execution routing (**REVISED 4, not approved**) ·
 `ADR-0009` jobs
 

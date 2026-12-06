@@ -30,6 +30,14 @@ entries were added and two were corrected:
 | 3   | **P2-Q10 added** — MM inventory is checked point-in-time, not reserved (TD-14); E10 does not guarantee fillability                                                     |
 | 4   | **OQ-9 corrected** — the commitment construction is now two-level (`amount_commitment` + outer commitment), not a single salted hash; see `08_PRIVACY_MODEL.md` §4.3.1 |
 
+**Revision 5 changes to this register.** No question was closed and none was marked resolved. One
+status was recorded and one question was added:
+
+| #   | Change                                                                                                                                                                                                                                                                                       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **OQ-1 status recorded (Workstream A).** Approach A (exact integer/JS port) is proven bit-exact in a harness — 40/40 vectors across all six directions — but no production port exists and no `E3`/`E4` comparison was possible. **Resolved in principle, not closed.**                      |
+| 2   | **OQ-12 added (R5-D-01).** The §4.3.5 golden vector is not reproducible from §4.3.1's formulas: the inner digests were generated with `0x7c`, the spec mandates `0x00`, and the outer digest reproduces only over the wrong inners. The formula and the vector cannot both be authoritative. |
+
 ---
 
 ## 0. Summary
@@ -56,6 +64,7 @@ entries were added and two were corrected:
 | P2-Q9     | Should `baseline_reason` distinguish `QUOTE_PRIMITIVE_UNAVAILABLE` from `ACCRUAL_MODEL_UNAVAILABLE` in v1?   | Auditability of a refused route; DF-010                                                             | Low          |
 | **OQ-10** | Is the E1–E12 prerequisite list **complete** for every composition (C-A/C-B/C-C) and every direction?        | Any claim that a failed settlement is attributable to a named prerequisite                          | **High**     |
 | **OQ-11** | Is the ATA rent figure (2,039,280 lamports) and the "only missing ATAs" predicate exact enough to disclose?  | The `INSUFFICIENT_TRADER_BALANCE` gate and the fee-preview disclosure                               | Medium       |
+| **OQ-12** | Which is authoritative for the commitment: the §4.3.1 formula or the §4.3.5 published golden vector?         | Every commitment implementation, the R4-02 gate and `D-036`                                         | **High**     |
 | P2-Q10    | Should MM inventory be **reserved** across concurrent RFQs rather than checked point-in-time?                | `MM_INVENTORY_UNVERIFIED` accuracy; TD-14                                                           | Medium       |
 
 ---
@@ -109,6 +118,16 @@ to accept the intent — was considered and rejected: it would conflate "we cann
 with "this intent is invalid", and would make the product unusable whenever any one prerequisite
 lags. An intent that never becomes routable expires and is reported as `EXPIRED` with its blocking
 reason, never as a silent success.
+
+**Revision 5 finding (Workstream A).** An exact integer/JS port (option a) was implemented as a probe
+and compared bit-for-bit against the **verbatim** `pm_math.rs` / `lut.rs` / `accrual.rs` compiled and
+executed in a Rust harness: **40/40 vectors matched, 0 differed**, across all six directions, plus 80/80
+LUT/interpolation vectors. The `fixed` 1.28.0 `I80F48` arithmetic **truncates toward zero**, and the
+direction map and comparison senses were pinned (see `29_AMM_QUOTE_FEASIBILITY.md`). This makes option
+(a) the proven direction. It does **not** close OQ-1: there is no production port, the harness is native
+compilation of the pinned source rather than the deployed BPF, and no `E3`/`E4` comparison was possible.
+Options (b) and (c) are evaluated and rejected as the quoting primitive (`29` §5–§6). **Status:
+resolved in principle, not closed.**
 
 **Not permitted as a resolution:** substituting `estimateSwapOutput` for an exact quote. It is
 `number`-typed, documented "client-side, for preview", and does not model accrual. Using it would
@@ -500,6 +519,42 @@ presented as a chain-verified constant.
 **Blocked while open:** quoting the trader an exact total-cost figure. The fee preview may state
 "up to three token accounts may be created at ≈0.00204 SOL each, only if they do not already exist"
 — it may not state a single exact number as fact.
+
+---
+
+## OQ-12 — Which is authoritative for the commitment, the formula or the published vector? (R5-D-01)
+
+**Severity: High. Blocks every commitment implementation and the strengthening of the R4-02 gate.**
+
+**Why it is open.** `docs/08_PRIVACY_MODEL.md` §4.3.1 defines the inner hashes with a `0x00`
+separator. §4.3.5 publishes inner digests that reproduce only with `0x7c` (`|`), and an outer digest
+that reproduces only over those (wrong) inner values. The independent verifier in Workstream D shows:
+
+- formula with the vector's inputs → `amount_commitment = 7d2e74d9…`, `mm_allowlist_hash = f0cb2e70…`
+- published → `03029808…` / `c35cc6be…`
+- outer over the published inners → `d9218c85…` (matches)
+- outer over the formula-derived inners → `fc40892a…` (does not match)
+
+Both cannot be right. A third-party implementer cannot tell which value is intended.
+
+**Why it was not silently fixed.** Choosing a side changes `D-036`, the constants in
+`scripts/validate-schema.mjs` (`G_AMOUNT`, `G_MM`, `G_COMMITMENT`), the `intent_commitments` seed rows
+and every test that cites the vector. It is a reviewed decision, not an audit edit. A warning erratum
+was added to `08` §4.3.5; the formula and constants were left unchanged.
+
+**Evidence required to close:** an independent recomputation recorded with its inputs, **plus** a
+recorded decision choosing one side, **plus** the downstream updates applied and the gate strengthened
+to recompute the **inner** digests (not only the outer one). The strengthened gate must then pass on
+the corrected tree.
+
+**Likely direction (not a decision):** the formula is the more plausible authority — the outer digest
+uses `0x00`, and a consistent two-level construction would use `0x00` throughout. But "likely" is not
+"decided", and this register does not decide it.
+
+**Decided by:** architecture reviewer + implementer.
+
+**Blocked while open:** any commitment implementation; the `R4-02` gate cannot be made sensitive to
+the inner formula without first resolving which formula is authoritative.
 
 ---
 

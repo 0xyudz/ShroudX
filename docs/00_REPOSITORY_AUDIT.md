@@ -81,11 +81,18 @@ Queried directly against both clusters on 2026-12-05.
 | Deployed / executable            | yes                                                                                   | yes                                                   |
 | Loader                           | BPF Upgradeable                                                                       | BPF Upgradeable                                       |
 | ProgramData account              | `4wBVEijk6s6F9NuYmTRxbMWPfAaFXRsNq54haAf88piF`                                        | (same derivation)                                     |
-| **Upgrade authority**            | `7xBof5ADwU75DQU9MarHyRi4WEJ74on13SRUbNCM5ce`                                         | `5EUssB3bhsBs7b59WEAQQEirnR2A3x1QKe1bDgQTjYX`         |
+| **Upgrade authority**            | `ETGKSFc7KMu32foPegEGiqFiDX3B2bPXhiFhvm8K7R6Y`                                        | `2TBg1fasPKnBczbtJpvD6LmEUxNnCoigTDQHB3VnUpv7`        |
 | Last deployed slot               | 511,269,300                                                                           | 457,158,853                                           |
 | `Market` accounts (dataSize 443) | **8,070**                                                                             | **18**                                                |
 | Collateral mint                  | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` (mUSDC, 6 dp, supply 5,602,455.000000) | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (USDC) |
 | Cluster slot at audit            | 529,726,299 (epoch 1226)                                                              | —                                                     |
+
+> **R5-DOC-01 correction (Revision 5, 2026-12-06).** The two upgrade authorities recorded in the
+> previous edition were **not** chain reads. `7xBof5ADwU75DQU9MarHyRi4WEJ74on13SRUbNCM5ce` is the
+> `W1` fixture constant in `scripts/validate-schema.mjs:203`; it was never the devnet authority. A
+> direct `ProgramData` decode on 2026-12-06 returned the values above, corroborated by
+> `solana account`-equivalent RPC reads on both clusters. The same wrong values are corrected in
+> `04_SECURITY_FINDINGS.md` and `05_INTEGRATION_VERIFICATION_PM_AMM.md`.
 
 ### 5.1 Security-relevant conclusions from §5
 

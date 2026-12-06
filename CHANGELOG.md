@@ -4,7 +4,14 @@ All notable changes to SHROUDX. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). This project is pre-release (`0.0.0`) and has no
 deployed release.
 
-**Current revision: 4** (2026-12-06) — response to a ten-finding review (R4-01…R4-10). Entries
+**Current revision: 5** (2026-12-06) — independent technical validation against the real PREDICT
+pm-AMM program, a PostgreSQL runtime and the CI harness (Workstreams A–E). **Revision 5 added no
+application code and changed no gate.** It added five reports (`docs/29`–`docs/33`) and corrected six
+documents: the upgrade authorities (`00`, `04`, `05`), the commitment erratum (`08`), OQ-1/OQ-12
+(`25`), and D-041…D-043 / W-024 / DF-013 (`26`). **Nothing was approved; no open question was closed;
+no transaction was submitted.** See `docs/33_REVISION_5_REPORT.md`.
+
+**Previous revision: 4** (2026-12-06) — response to a ten-finding review (R4-01…R4-10). Entries
 below are labelled by the revision that introduced them; revisions 1–3 are retained verbatim so the
 correction history stays auditable. **Revision 4 added no application code.** The changes are DDL,
 validator assertions, negative controls, banned-claim rules, and corrections to claims that were
@@ -13,6 +20,44 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
 ---
 
 ## [Unreleased]
+
+### Revision 5 — independent validation (2026-12-06)
+
+**Added**
+
+- `docs/29_AMM_QUOTE_FEASIBILITY.md` — Workstream A: exact swap algorithm, a from-scratch JS
+  `BigInt` port bit-exact against the verbatim Rust on **40/40** vectors across all six directions,
+  Approaches B/C rejected, and OQ-1's status (**resolved in principle, not closed**).
+- `docs/30_SETTLEMENT_FEASIBILITY.md` — Workstream B: 12-account `swap` graph, one signer, three
+  signer-owned ATAs, two-signer message compiled (`E2`, 703 bytes), delegate path, `E3`/`E4` block.
+- `docs/31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` — Workstream D: **R5-D-01** (golden vector
+  contradicts formula), **R5-D-02** (salt matrix is prose), **R5-D-03** (gate blind to inner digests).
+- `docs/32_CI_AND_EVIDENCE_AUDIT.md` — Workstream E: gate inventory, observed fail-closed proofs,
+  **R5-E-01** (three gates unwired), **R5-E-02** (`verify:eol` vacuous in CI).
+- `docs/33_REVISION_5_REPORT.md` — the aggregate report, including Workstream C (`BLOCKED`).
+- `docs/26_DECISION_LOG.md` — **D-041…D-043**, **W-024**, **DF-013**, process rule 10, §5 approval state.
+- `docs/25_OPEN_QUESTIONS.md` — **OQ-12** added; OQ-1 status recorded.
+
+**Changed**
+
+- `docs/00_REPOSITORY_AUDIT.md`, `docs/04_SECURITY_FINDINGS.md`,
+  `docs/05_INTEGRATION_VERIFICATION_PM_AMM.md` — **R5-DOC-01**: the recorded upgrade authorities were
+  fixture constants. Corrected to the chain-read values (devnet `ETGKSFc7…`, mainnet `2TBg1fas…`).
+  `05` also records **R5-OBS-01** (devnet market-count drift, an observation).
+- `docs/08_PRIVACY_MODEL.md` — an R5-D-01 erratum under §4.3.5. **The formula and constants were not
+  changed**; choosing which side to correct is OQ-12.
+- `docs/02_TECHNICAL_DEBT.md` — TD-21 (no production AMM port), TD-22 (PostgreSQL never exercised),
+  TD-23 (R5 evidence not in CI); PD-5's overstatement figure replaced with measured values.
+- `docs/adr/ADR-0002`, `ADR-0004`, `ADR-0006` — Revision 5 notes; **all remain `ADOPTED (pending review)`**.
+
+**Fixed / withdrawn**
+
+- **W-024** — "the R4-02 golden vector reproduces from §4.3.1" is withdrawn as false.
+
+**Not changed**
+
+- No source code, no gate, no ADR status, no open-question closure. **Nothing is `APPROVED`.** No
+  transaction was submitted or confirmed (`E4` does not exist).
 
 ### Added
 

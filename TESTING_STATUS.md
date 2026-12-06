@@ -1,13 +1,35 @@
 # TESTING_STATUS.md
 
-**Last updated:** 2026-12-06 (revision 4 — ten-finding review response)
+**Last updated:** 2026-12-06 (revision 5 — independent validation)
 **Test runner:** Vitest **5.1.2** · **Result:** 22 passed / 22 (1 file)
 **Command:** `pnpm run test`
-**Schema gates:** `node scripts/validate-schema.mjs` → **119 passed, 0 failed**;
+**Schema gates:** `node scripts/validate-schema.mjs` → **119 passed, 0 failed** (PGlite 0.6.1 —
+**not PostgreSQL**);
 `node scripts/validate-schema.negtest.mjs` → **31/31 controls behaved correctly**
-**Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **155 baselined, 0 new, 0 stale**;
+**Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **48 files, 155 baselined, 0 new, 0 stale**;
 `node scripts/check-banned-claims.negtest.mjs` → **7/7 controls behaved correctly**;
 `--self-test` → **32/32 fixtures behaved correctly**
+
+**Revision 5 added no application test and no gate.** It ran the existing gates and the following
+probes, and reports each result **separately by engine and tier** rather than summing them:
+
+| Probe                           | Result                                           | Tier / engine                          |
+| ------------------------------- | ------------------------------------------------ | -------------------------------------- |
+| `pnpm run verify` (local)       | exit 0 (all ten chain steps)                     | local, PGlite                          |
+| `verify:audit:negtest`          | 5/5 controls                                     | local, **not in `verify` or `ci.yml`** |
+| `verify:claims:selftest`        | 32/32 fixtures                                   | local, **not in `verify` or `ci.yml`** |
+| `verify:eol`                    | PASS, 0 files (vacuous in CI)                    | local                                  |
+| AMM bit-exact harness           | **40/40 match, 0 differ** across six directions  | `T2` (+`T3` arithmetic semantics)      |
+| Commitment independent verifier | **21 pass / 5 fail / 3 findings**                | `T2`                                   |
+| Settlement account graph        | `buildSwap` 12 accounts, 1 signer, 3 signer ATAs | `E1`                                   |
+| Two-signer settlement message   | compiles, 703 bytes                              | `E2`                                   |
+| Settlement simulation           | `InvalidAccountForFee` before program logic      | **not `E3`** — fee payer unfunded      |
+| PostgreSQL server               | **not executed — no server exists**              | `BLOCKED`                              |
+
+**The two biggest results are not pass/fail tests.** The AMM port matched the verbatim Rust on 40/40
+vectors, but no production port exists. The commitment verifier found five failures in the
+specification, not in a test suite. `TESTING_STATUS.md` counts **22 application tests**, and **none of
+them covers a Revision 5 finding**. See `docs/33_REVISION_5_REPORT.md` §1 for the tier rules.
 
 **Revision 4 did not add a single application test.** It added **40 schema assertions** (79 → 119) and
 **15 negative controls** (16 → 31), plus 5 banned-claim rules and 15 self-test fixtures. That is the

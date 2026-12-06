@@ -40,8 +40,8 @@ When sources conflict, SHROUDX resolves in this order:
 | ----------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------- | ------ |
 | Program ID (devnet + mainnet) | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`                | `declare_id!` in `lib.rs`; 🔬 account executable on both clusters | ✅     |
 | Program is upgradeable        | yes, BPF Upgradeable Loader                                   | 🔬 `getAccountInfo`                                               | ✅     |
-| Upgrade authority devnet      | `7xBof5ADwU75DQU9MarHyRi4WEJ74on13SRUbNCM5ce`                 | 🔬 ProgramData                                                    | ✅     |
-| Upgrade authority mainnet     | `5EUssB3bhsBs7b59WEAQQEirnR2A3x1QKe1bDgQTjYX`                 | 🔬 ProgramData                                                    | ✅     |
+| Upgrade authority devnet      | `ETGKSFc7KMu32foPegEGiqFiDX3B2bPXhiFhvm8K7R6Y`                | 🔬 ProgramData                                                    | ✅     |
+| Upgrade authority mainnet     | `2TBg1fasPKnBczbtJpvD6LmEUxNnCoigTDQHB3VnUpv7`                | 🔬 ProgramData                                                    | ✅     |
 | mUSDC (devnet)                | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, 6 dp          | `hackathon.md`; 🔬 mint account                                   | ✅     |
 | USDC (mainnet)                | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, 6 dp          | `llms.txt`                                                        | ✅     |
 | Protocol DAO fee sink         | `4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph`                | `PROTOCOL_DAO` const in `.d.ts`                                   | ✅     |
@@ -49,6 +49,15 @@ When sources conflict, SHROUDX resolves in this order:
 | Devnet faucet                 | `POST https://pm-amm-devnet.vercel.app/api/faucet` `{wallet}` | `hackathon.md`; probe returned 405 to GET                         | ✅     |
 | Mainnet live market count     | 18 (`dataSize 443`)                                           | 🔬 `getProgramAccounts`                                           | ✅     |
 | Devnet market count           | 8,070 (`dataSize 443`)                                        | 🔬 `getProgramAccounts`                                           | ✅     |
+
+> **R5-DOC-01 correction (Revision 5).** The upgrade-authority values were previously fixture strings,
+> not chain reads; `7xBof5AD…` is `const W1` in `scripts/validate-schema.mjs`. Both authorities were
+> re-read directly from `ProgramData` on 2026-12-06 and the values above are the live ones.
+>
+> **R5-OBS-01 observation.** A fresh `getProgramAccounts` on 2026-12-06 counted **9,785** accounts of
+> `dataSize 443` (1,288 with >10 min to expiry), against the 8,070 recorded here on 2026-12-05. This may
+> be market creation over a day or a different filter; it is recorded as an observation, not a
+> correction, because neither query is archived. It does not affect any quote or settlement claim.
 
 ### 2.2 Interface
 

@@ -1,13 +1,30 @@
 # IMPLEMENTATION_STATUS.md
 
-**Last updated:** 2026-12-06 (revision 4 — ten-finding review response)
-**Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, validated,
-awaiting review**. P3/P4 — **not started**.
-**Overall gate:** `pnpm run verify` → **exit 0**
+**Last updated:** 2026-12-06 (revision 5 — independent validation)
+**Phase:** P1 (foundation) — **complete and green**. P2 (database) — **designed, validated against
+PGlite only; PostgreSQL `BLOCKED`; awaiting review**. P3/P4 — **not started**.
+**Overall gate:** `pnpm run verify` → **exit 0** (see the Revision 5 note below)
 
 This file reports what is actually built and verified. Anything not verified is marked
 `NOT VERIFIED` rather than assumed. Every claim below has a command, a test name, or an
 evidence script behind it.
+
+**Revision 5 changes (independent validation).** No application code was added and no gate was
+changed. Revision 5 re-tested the design against the real PREDICT program, a PostgreSQL runtime and
+the CI harness across five workstreams:
+
+| Workstream                 | Result                                                                       | Evidence                                         |
+| -------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------ |
+| A — exact AMM quote (OQ-1) | Approach A bit-exact in a harness (40/40); **no production port; OQ-1 open** | `docs/29_AMM_QUOTE_FEASIBILITY.md`               |
+| B — settlement accounts    | Account/signer graph `E1`/`E2`; **`E3`/`E4` blocked** (unfunded wallet)      | `docs/30_SETTLEMENT_FEASIBILITY.md`              |
+| C — PostgreSQL runtime     | **`BLOCKED`** — no server; PGlite 0.6.1 only                                 | `docs/32` §6, `docs/33` §4                       |
+| D — commitment & privacy   | **`NOT VERIFIED`** — R5-D-01/02/03; OQ-12 open                               | `docs/31_COMMITMENT_AND_PRIVACY_VERIFICATION.md` |
+| E — CI & reproducibility   | Gates pass and fail closed; **3 unwired; EOL vacuous**                       | `docs/32_CI_AND_EVIDENCE_AUDIT.md`               |
+
+**Revision 5 moved no phase, approved nothing, closed no open question, and promoted no evidence
+tier.** P2 is no longer described as "PostgreSQL-validated" — it is validated against **PGlite**, and
+the PostgreSQL path is `BLOCKED` (TD-22). The AMM quote is proven _feasible_, not _built_ (TD-21).
+OQ-1 is resolved in principle, not closed.
 
 **Revision 4 changes:** the schema validator grew from 79 to **119** behavioural assertions and from
 16 to **31** negative controls; the DDL from 22 to **23** `sql` blocks, 23 to **26** tables
@@ -38,14 +55,14 @@ assertions, a negative control for it was added (`verify:schema:negtest`, 9/9), 
 
 ## 1. Phase status
 
-| Phase | Scope                                             | Status                                    | Evidence                                                      |
-| ----- | ------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| 0     | Repository & dependency audit                     | **Complete**                              | `docs/00_REPOSITORY_AUDIT.md`, `docs/03_DEPENDENCY_AUDIT.md`  |
-| 1     | Requirements, threat model, privacy, architecture | **Complete — revised, unapproved**        | `docs/06`–`docs/21`, 9 ADRs, `docs/24`–`docs/26`              |
-| 2     | Database schema (DDL + migrations)                | **Designed — validated, awaiting review** | `docs/13_DATABASE_DESIGN.md`; `pnpm run verify:schema` → PASS |
-| 3     | Foundation: workspace, config, CI, gates          | **Complete**                              | §2 below                                                      |
-| 4     | PREDICT adapter (read path)                       | **Not started**                           | blocked on ADR-0004/0008 review                               |
-| 5     | Core trading lifecycle                            | **Not started**                           | —                                                             |
+| Phase | Scope                                             | Status                                                        | Evidence                                                                             |
+| ----- | ------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 0     | Repository & dependency audit                     | **Complete**                                                  | `docs/00_REPOSITORY_AUDIT.md`, `docs/03_DEPENDENCY_AUDIT.md`                         |
+| 1     | Requirements, threat model, privacy, architecture | **Complete — revised, unapproved**                            | `docs/06`–`docs/21`, 9 ADRs, `docs/24`–`docs/26`                                     |
+| 2     | Database schema (DDL + migrations)                | **Designed — validated against PGlite; PostgreSQL `BLOCKED`** | `docs/13_DATABASE_DESIGN.md`; `pnpm run verify:schema` → PASS (PGlite); `docs/33` §4 |
+| 3     | Foundation: workspace, config, CI, gates          | **Complete**                                                  | §2 below                                                                             |
+| 4     | PREDICT adapter (read path)                       | **Not started**                                               | blocked on ADR-0004/0008 review                                                      |
+| 5     | Core trading lifecycle                            | **Not started**                                               | —                                                                                    |
 
 **Nothing in Phase 4+ is implemented.** There is no trading code, no mock, and no stub that
 returns fabricated data. This is deliberate: ADR-0004 and ADR-0008 are unapproved.
@@ -153,7 +170,7 @@ not exist. Per-document fixes do not converge, so the unit of enforcement is the
 | Negative controls      | **7/7**, including a control-of-controls                                                                                                                                                                                                                                                                                                                                                       |
 
 ```
-banned-claim gate: 43 files, 155 hits, 155 baselined, 0 new, 0 stale.
+banned-claim gate: 48 files, 155 hits, 155 baselined, 0 new, 0 stale.
 PASS: no new withdrawn-claim occurrence, and no stale baseline entry.
 ```
 

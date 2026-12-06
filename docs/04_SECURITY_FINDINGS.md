@@ -13,10 +13,15 @@ Items `R-01`…`R-12` are **risks the product will introduce** and must be desig
 
 Evidence (direct RPC, 2026-12-05):
 
-| Cluster      | ProgramData                                    | Upgrade authority                             |
-| ------------ | ---------------------------------------------- | --------------------------------------------- |
-| devnet       | `4wBVEijk6s6F9NuYmTRxbMWPfAaFXRsNq54haAf88piF` | `7xBof5ADwU75DQU9MarHyRi4WEJ74on13SRUbNCM5ce` |
-| mainnet-beta | (same ID)                                      | `5EUssB3bhsBs7b59WEAQQEirnR2A3x1QKe1bDgQTjYX` |
+| Cluster      | ProgramData                                    | Upgrade authority                              |
+| ------------ | ---------------------------------------------- | ---------------------------------------------- |
+| devnet       | `4wBVEijk6s6F9NuYmTRxbMWPfAaFXRsNq54haAf88piF` | `ETGKSFc7KMu32foPegEGiqFiDX3B2bPXhiFhvm8K7R6Y` |
+| mainnet-beta | (same ID)                                      | `2TBg1fasPKnBczbtJpvD6LmEUxNnCoigTDQHB3VnUpv7` |
+
+> **R5-DOC-01 correction (Revision 5).** The previous values were fixtures, not chain reads:
+> `7xBof5AD…` is `const W1` in `scripts/validate-schema.mjs`, and `5EUssB3b…` was never observed on
+> chain. Re-read directly from both clusters' `ProgramData` on 2026-12-06. See
+> `00_REPOSITORY_AUDIT.md` §5 and `33_REVISION_5_REPORT.md`.
 
 Impact: the same program ID does **not** imply identical bytecode across clusters. Pricing,
 fee accounts, or account layouts can change under SHROUDX without a version bump.
