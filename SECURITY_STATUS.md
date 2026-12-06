@@ -37,9 +37,11 @@ claimed, and one raises a new limitation:
 6. **The AMM engine is bit-exact against source, not the deployed program.** 1314 vectors match native
    execution of the pinned source. Devnet and mainnet run **different bytecode**, and neither has been
    compared with the port. **No BPF-parity claim is made**, and **OQ-1 stays open**.
-7. **The CI gaps are closed in the workflow file but not observed.** All gates are wired (17 in
-   `verify`, 19 named steps in `ci.yml`, plus a `real-postgres` job), and the EOL gate is no longer
-   vacuous. **But no CI run on the final SHA was observed.** Report `CI NOT VERIFIED ON FINAL SHA`.
+7. **The CI gaps are closed in the workflow file and now observed green.** All gates are wired (17 in
+   `verify`, 19 named steps in `ci.yml`, plus a `real-postgres` job), the EOL gate is no longer vacuous,
+   and run [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) on the final SHA
+   `a51f7a0` completed with **both jobs `success`**. A green CI run establishes that the workflow is
+   correct on a hosted runner; it is not a security proof and it does not close any open question.
 
 **Revision 6 adds no positive privacy claim.** Anonymity, complete erasure and trustlessness remain
 unclaimed. TD-24 means the storage-confidentiality story is _specified_ and _not implemented_, and this

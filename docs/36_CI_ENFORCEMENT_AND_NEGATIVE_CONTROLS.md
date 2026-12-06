@@ -174,11 +174,14 @@ mutants in `fixed.ts` and `math.ts` were invisible. It now runs all four suites.
 
 ## 5. What CI does NOT establish
 
-- **CI was not observed on the final SHA.** The `gh` CLI is not installed on the work machine and no
-  alternate route to the run status was available. The workflow file contains **22 named steps** — 19 in
-  the `verify` job and 3 in the separate `real-postgres` job — but the only executed evidence in this
-  revision is the local `pnpm run verify` chain. The report must state
-  `CI NOT VERIFIED ON FINAL SHA`.
+- **CI passed on the final SHA — and the run was observed.** Run
+  [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) executed against
+  `a51f7a01dd30a248527a1ea94fe4a573f6f5fbe5`: `verify` (19 named steps) `success`, `real-postgres`
+  (2 steps, `postgres:16` service) `success`. `gh` is not installed on the work machine, so the run was
+  read through the public GitHub Actions REST API; its `head_sha` equals `git rev-parse HEAD`.
+- **A green run is not a proof of correctness.** It shows the workflow executes and every gate accepts
+  this tree on `ubuntu-latest` with Node 22. It does not show the gates test the right thing, and it
+  does not close an open question.
 - **Local success is not CI success.** Different Node version, different OS, a fresh checkout instead of
   a warm working tree. The EOL gate's history (R5-E-02) is exactly the case where the two diverged.
 - **The negative controls prove sensitivity, not correctness.** A control shows that a gate fails when
@@ -212,9 +215,10 @@ mutants in `fixed.ts` and `math.ts` were invisible. It now runs all four suites.
 
 Verified: all 17 gates are wired into both `verify` and `ci.yml`; the EOL gate is no longer vacuous and
 fails closed on an empty eligible set; 83 negative controls execute and behave as specified, including
-one that reproduces the Revision 5 blindness; and the quote-engine harness found and forced the repair
-of two real coverage gaps.
+one that reproduces the Revision 5 blindness; the quote-engine harness found and forced the repair of
+two real coverage gaps; and CI **passed on the final SHA** (`a51f7a0`, run 47654303290, both jobs
+`success`).
 
-Limited because: **CI was not observed on the final SHA** (`gh` unavailable), so the only executed
-evidence is the local chain; the EOL gate does not inspect untracked files; and negative controls prove
-sensitivity to injected defects, not agreement with the specification.
+Limited because: the CI run used `postgres:16` while the local gate used 19.0, so the DDL is proven on
+two major versions but not across a matrix; the EOL gate does not inspect untracked files; and negative
+controls prove sensitivity to injected defects, not agreement with the specification.

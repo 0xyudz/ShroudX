@@ -71,8 +71,8 @@ change — **no ADR was approved, no open question was closed, and no evidence t
 
 **Revision 6 closed no open question and approved nothing.** OQ-1 stays **open** — the engine matches the
 pinned **source**, not the deployed BPF, whose bytecode differs between devnet and mainnet. OQ-12 stays
-**open** because D-044 is a proposal awaiting review. **CI was not observed on the final SHA**
-(`CI NOT VERIFIED ON FINAL SHA`). Two debts were added or narrowed: **TD-24** (no AEAD, no Ed25519) is
+**open** because D-044 is a proposal awaiting review. **CI passed on the final SHA** (`a51f7a0`, run
+47654303290, both jobs `success`). Two debts were added or narrowed: **TD-24** (no AEAD, no Ed25519) is
 new; TD-21, TD-22 and TD-23 are narrowed without being closed.
 
 ## Review response (revision 5 — retained for provenance)

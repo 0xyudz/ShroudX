@@ -11,7 +11,8 @@
 **Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **53 files, 155 hits, 155 baselined, 0 new, 0 stale**;
 `node scripts/check-banned-claims.negtest.mjs` → **7/7 controls behaved correctly**;
 `--self-test` → **32/32 fixtures behaved correctly**
-**Overall gate:** `pnpm run verify` → **exit 0** (17 gates). **CI NOT VERIFIED ON FINAL SHA.**
+**Overall gate:** `pnpm run verify` → **exit 0** (17 gates). **CI PASSED on the final SHA** (`a51f7a0`):
+run [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290), both jobs `success`.
 
 **Revision 6 added real tests and real code.** Unlike Revision 5, this revision is an implementation
 revision: it ships a commitment library and an AMM quote engine, and protects both with mutation
@@ -39,9 +40,15 @@ commitment-gate + 18 quote + 7 claims + 5 audit). See `docs/36_CI_ENFORCEMENT_AN
 
 **What Revision 6 does NOT establish.**
 
-- **CI was not observed on the final SHA.** The workflow has 19 named steps plus a `real-postgres` job,
-  but `gh` is unavailable and no run status for the final SHA was obtained. The only executed evidence
-  is the local chain. **Report `CI NOT VERIFIED ON FINAL SHA`.**
+- **CI passed on the final SHA, and that is now observed rather than assumed.** Run
+  [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) executed against
+  `a51f7a01dd30a248527a1ea94fe4a573f6f5fbe5` with `verify` (19 named steps) and `real-postgres`
+  (2 steps) both `success`. The run was read through the public GitHub Actions REST API because `gh` is
+  not installed; its `head_sha` equals `git rev-parse HEAD`. This establishes that the workflow is
+  correct **on `ubuntu-latest` with Node 22**, not that the software is correct.
+- **The `real-postgres` CI job ran PostgreSQL 16, not 19.0.** The local gate used 19.0; CI used a
+  `postgres:16` service container. Both passed, so the DDL has now been exercised on two major
+  versions. That is stronger than one, and still not a version matrix.
 - **No `E2`, `E3` or `E4` anywhere.** No compiled message was produced this revision, no simulation ran,
   and no transaction was submitted. The AMM engine matches **source**, not the deployed BPF.
 - **The real-PostgreSQL gate is one bounded interleaving**, not a race matrix (TD-16 stays open).

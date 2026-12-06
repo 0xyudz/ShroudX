@@ -8,7 +8,8 @@ deployed release.
 for the first time since Phase 1**: a commitment library (`packages/crypto`) and a bit-exact AMM quote
 engine (`packages/predict-adapter/src/amm`), plus a real-PostgreSQL verification path. It also wired
 every CI gate and repaired the commitment gate. **Nothing was approved; no open question was closed; no
-transaction was submitted; CI was not observed on the final SHA.** See `docs/34`–`docs/38`.
+transaction was submitted; CI passed on the final SHA (`a51f7a0`, run 47654303290).** See
+`docs/34`–`docs/38`.
 
 **Previous revision: 5** (2026-12-06) — independent technical validation against the real PREDICT
 pm-AMM program, a PostgreSQL runtime and the CI harness (Workstreams A–E). **Revision 5 added no
@@ -96,7 +97,8 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
 **Not done**
 
 - No AEAD, no Ed25519 (TD-24). No router, RFQ orchestration, settlement, wallet signing, transaction
-  submission or deployment. No `E2`/`E3`/`E4` evidence. **CI not verified on the final SHA.**
+  submission or deployment. No `E2`/`E3`/`E4` evidence. **CI passed on the final SHA** (`a51f7a0`, run
+  47654303290, both jobs `success`).
 
 ### Revision 5 — independent validation (2026-12-06)
 
