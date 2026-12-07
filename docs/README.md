@@ -69,10 +69,21 @@ change — **no ADR was approved, no open question was closed, and no evidence t
 | `37_PREDICT_AMM_QUOTE_ENGINE_IMPLEMENTATION.md`       | The bit-exact engine: `I80F48`, the math, both LUTs, six directions, both solvers, accrual, the 18-mutant table, and why the entry point is `quoteAmmSwap`                                                       |
 | `38_POSTGRESQL_RUNTIME_AND_CONCURRENCY_VALIDATION.md` | The real PostgreSQL **19.0** record: 20/20 assertions, 5/5 controls, the lock-blocking finding, the PGlite contrast table, and the honest-status table                                                           |
 
+### Revision 6.1 — independent audit (current)
+
+Revision 6.1 is an **audit, not an implementation revision**. It re-derived Revision 6's claims from source,
+spec text and live execution rather than trusting the reports, and it corrected documentation only where a
+statement was objectively demonstrable as wrong. **It approves nothing**: no ADR, no open question, no
+evidence tier.
+
+| Doc                                    | Contents                                                                                                                                                                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `39_REVISION_6_1_INDEPENDENT_AUDIT.md` | **Start here.** The read-only audit: golden vector re-derived from spec text, upstream byte comparison, LUT bit-identity, CI SHA reconciliation, and five findings Revision 6 did not report. Status `AUDITED — PENDING HUMAN REVIEW` |
+
 **Revision 6 closed no open question and approved nothing.** OQ-1 stays **open** — the engine matches the
 pinned **source**, not the deployed BPF, whose bytecode differs between devnet and mainnet. OQ-12 stays
-**open** because D-044 is a proposal awaiting review. **CI passed on the final SHA** (`a51f7a0`, run
-47654303290, both jobs `success`). Two debts were added or narrowed: **TD-24** (no AEAD, no Ed25519) is
+**open** because D-044 is a proposal awaiting review. **CI passed on the final SHA** (`95fbbfe`, run
+47655761136, both jobs `success`). Two debts were added or narrowed: **TD-24** (no AEAD, no Ed25519) is
 new; TD-21, TD-22 and TD-23 are narrowed without being closed.
 
 ## Review response (revision 5 — retained for provenance)

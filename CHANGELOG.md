@@ -4,12 +4,28 @@ All notable changes to SHROUDX. Format follows [Keep a Changelog](https://keepac
 versions follow [SemVer](https://semver.org/). This project is pre-release (`0.0.0`) and has no
 deployed release.
 
-**Current revision: 6** (2026-12-07) — bounded implementation revision. **Revision 6 added real code
+**Current revision: 6.1** (2026-12-07) — **independent audit**. Revision 6.1 is a read-only audit of
+Revision 6 plus bounded documentation corrections. It re-derived every central claim from source, spec text
+and live execution instead of trusting Revision 6's reports; it corrected **eight** documentation defects
+(D-1 … D-8) only where a statement was objectively demonstrable as wrong, preserving the original wording in
+every case. D-1 alone spans 12 occurrences across 7 files. **It approved nothing, closed no open question, promoted no evidence tier, and changed no
+application source, config, schema, fixture or formula.** Five findings Revision 6 did not report are
+escalated to human review rather than repaired, because repairing them changes a security argument or a
+gate's behaviour. Status: `AUDITED — PENDING HUMAN REVIEW`. See `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md`.
+
+**Revision 6** (2026-12-07) — bounded implementation revision. **Revision 6 added real code
 for the first time since Phase 1**: a commitment library (`packages/crypto`) and a bit-exact AMM quote
 engine (`packages/predict-adapter/src/amm`), plus a real-PostgreSQL verification path. It also wired
 every CI gate and repaired the commitment gate. **Nothing was approved; no open question was closed; no
-transaction was submitted; CI passed on the final SHA (`a51f7a0`, run 47654303290).** See
+transaction was submitted; CI passed on the final SHA (`95fbbfe`, run 47655761136).** See
 `docs/34`–`docs/38`.
+
+> **Revision 6.1 correction (audit).** This line previously named `a51f7a0` / run 47654303290 as "the
+> final SHA". Both that commit and that run are genuinely green, but `a51f7a0` is not the final
+> Revision 6 commit: `95fbbfe` (`docs: record the observed CI result on the Revision 6 final SHA`) is a
+> descendant of it and was the tip of `main` at audit time, with its own green run 47655761136. The
+> misattribution originated in `95fbbfe` itself, which recorded the _previous_ run while being the
+> final SHA. See `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md` §6 (D-1).
 
 **Previous revision: 5** (2026-12-06) — independent technical validation against the real PREDICT
 pm-AMM program, a PostgreSQL runtime and the CI harness (Workstreams A–E). **Revision 5 added no
@@ -27,6 +43,50 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
 ---
 
 ## [Unreleased]
+
+### Revision 6.1 — independent audit (2026-12-07)
+
+**Added**
+
+- `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md` — the read-only audit of Revision 6. Four workstreams
+  re-derived rather than re-read: the §4.3.5 golden vector recomputed from the specification text with
+  `node:crypto` only (all four digests and all three superseded fixtures reproduce exactly); the pinned
+  upstream `sparkfun-labs/pm-amm@d5b407b6…` sources hashed and compared byte for byte; all **4098** LUT
+  values compared by IEEE-754 bit pattern (**0 diffs**); and the real-PostgreSQL gate re-run twice
+  (**20/20**) plus independent concurrency probes against the shipped DDL. Status
+  `AUDITED — PENDING HUMAN REVIEW`.
+
+**Corrected (documentation only — D-1 … D-8)**
+
+- **D-1** the CI final-SHA misattribution (`a51f7a0`/run 47654303290 → `95fbbfe`/run 47655761136) in
+  `CHANGELOG.md`, `docs/README.md`, `SECURITY_STATUS.md`, `TESTING_STATUS.md`,
+  `docs/24_TRACEABILITY_MATRIX.md`, `docs/36`, `IMPLEMENTATION_STATUS.md`. Both runs are green; the
+  citation was wrong, and the error originated in `95fbbfe` itself.
+- **D-2** `docs/34` attributed AEAD/Ed25519 to TD-20; the debt is **TD-24**.
+- **D-3** TD-20's title claimed the DDL had "only ever run against PGlite" — false since Revision 6.
+- **D-4** `real-postgres` was described as "2 steps"; it has **3 named steps**.
+- **D-5 / D-6 / D-7** `docs/26` §5 still described Revision 5 status ("no server exists", "port not
+  written", "Revision 5 has not changed…").
+- **D-8** the banned-claim gate's file count (53 → **54**, because `docs/39` is itself scanned).
+
+**Escalated to human review, NOT corrected**
+
+Five findings that Revision 6 did not report. Each needs a reviewed decision because each changes a
+security argument or a gate's behaviour: the inner `amount_commitment` is **unsalted** though four
+documents call it salted (a salt-free recovery of the golden vector's amounts was demonstrated in
+**148 ms**); "exactly one writer commits" is **not** schema-enforced (two writers to `RFQ_OPEN` both
+commit, and the gate passes only when the loser times out); `receipts_append_only` is existence-checked
+but **never fired**; the AMM port has **no `i128`/`u64` range guard** where Rust `fixed` traps; and the
+independent verifier **accepts malformed input** that production rejects.
+
+**Not done**
+
+- No AEAD, no Ed25519 (TD-24). No router, RFQ orchestration, settlement, wallet signing, transaction
+  submission or deployment. No `E2`/`E3`/`E4` evidence. **CI passed on the final SHA** (`95fbbfe`, run
+  47655761136, both jobs `success`). (Corrected in Revision 6.1: this previously cited `a51f7a0` / run
+  47654303290, which is the parent commit's green run, not the final SHA's — `docs/39` §6 D-1.)
+- Revision 6.1 **approved no ADR, closed no open question** (OQ-1 and OQ-12 remain open), **promoted no
+  evidence tier**, and **changed no code, config, schema, fixture or formula**.
 
 ### Revision 6 — bounded implementation (2026-12-07)
 
@@ -93,12 +153,6 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
 - The quote engine's entry point was renamed to `quoteAmmSwap`, because its original name collided with
   the `PredictPort` contract method that B-05 bans in prose and that is still unimplemented.
 - The AMM barrel's evidence count, which said "300 reference vectors" (actual: 1314 + 8 + 28 + 20).
-
-**Not done**
-
-- No AEAD, no Ed25519 (TD-24). No router, RFQ orchestration, settlement, wallet signing, transaction
-  submission or deployment. No `E2`/`E3`/`E4` evidence. **CI passed on the final SHA** (`a51f7a0`, run
-  47654303290, both jobs `success`).
 
 ### Revision 5 — independent validation (2026-12-06)
 

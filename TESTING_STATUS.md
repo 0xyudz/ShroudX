@@ -8,11 +8,13 @@
 `node scripts/validate-schema.negtest.mjs` → **31/31 controls behaved correctly**
 **Real-PostgreSQL gate:** `node scripts/verify-real-postgres.mjs` → **20/20 assertions**, 5/5 controls
 (PostgreSQL **19.0**; opt-in, needs a server — **not** part of `pnpm run verify`)
-**Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **53 files, 155 hits, 155 baselined, 0 new, 0 stale**;
+**Banned-claim gate:** `node scripts/check-banned-claims.mjs` → **54 files, 155 hits, 155 baselined, 0 new, 0 stale**
+(corrected in Revision 6.1, D-8: this read **53 files** before `docs/39` was added; the gate scans `*.md`,
+so its own file count moves when an audit report is added, while the hit and baseline counts stay at 155/155);
 `node scripts/check-banned-claims.negtest.mjs` → **7/7 controls behaved correctly**;
 `--self-test` → **32/32 fixtures behaved correctly**
-**Overall gate:** `pnpm run verify` → **exit 0** (17 gates). **CI PASSED on the final SHA** (`a51f7a0`):
-run [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290), both jobs `success`.
+**Overall gate:** `pnpm run verify` → **exit 0** (17 gates). **CI PASSED on the final SHA** (`95fbbfe`):
+run [47655761136](https://github.com/0xyudz/ShroudX/actions/runs/47655761136), both jobs `success`.
 
 **Revision 6 added real tests and real code.** Unlike Revision 5, this revision is an implementation
 revision: it ships a commitment library and an AMM quote engine, and protects both with mutation
@@ -41,11 +43,15 @@ commitment-gate + 18 quote + 7 claims + 5 audit). See `docs/36_CI_ENFORCEMENT_AN
 **What Revision 6 does NOT establish.**
 
 - **CI passed on the final SHA, and that is now observed rather than assumed.** Run
-  [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) executed against
-  `a51f7a01dd30a248527a1ea94fe4a573f6f5fbe5` with `verify` (19 named steps) and `real-postgres`
-  (2 steps) both `success`. The run was read through the public GitHub Actions REST API because `gh` is
-  not installed; its `head_sha` equals `git rev-parse HEAD`. This establishes that the workflow is
-  correct **on `ubuntu-latest` with Node 22**, not that the software is correct.
+  [47655761136](https://github.com/0xyudz/ShroudX/actions/runs/47655761136) executed against
+  `95fbbfecdd7e1de09e2d83d8c3fa0bf067a407a1` with `verify` (19 named steps) and `real-postgres`
+  (3 named steps) both `success`. The run was read through the public GitHub Actions REST API because
+  `gh` is not installed; its `head_sha` equals `git rev-parse HEAD`. This establishes that the workflow
+  is correct **on `ubuntu-latest` with Node 22**, not that the software is correct.
+  (Corrected in Revision 6.1: this previously cited run 47654303290 / `a51f7a0` as the final SHA, and
+  described `real-postgres` as having 2 steps. `a51f7a0` is the parent commit; its run is also green,
+  but it is not the final SHA's run. `real-postgres` has 3 named steps, 13 including setup and post
+  actions. See `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md` §6 D-1 and D-4.)
 - **The `real-postgres` CI job ran PostgreSQL 16, not 19.0.** The local gate used 19.0; CI used a
   `postgres:16` service container. Both passed, so the DDL has now been exercised on two major
   versions. That is stronger than one, and still not a version matrix.

@@ -232,7 +232,7 @@ before:
 - **Not a closed OQ.** OQ-12 (formula vs published vector authoritative) is **not closed**. This
   document records a `PROPOSED — PENDING REVIEW` decision. Closing it requires review.
 - **Not complete.** `packages/crypto` implements commitment serialization, hashing, and verification.
-  It does **not** implement AEAD or Ed25519; those remain **TD-20**.
+  It does **not** implement AEAD or Ed25519; those remain **TD-24**.
 
 ---
 

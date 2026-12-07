@@ -39,8 +39,8 @@ claimed, and one raises a new limitation:
    compared with the port. **No BPF-parity claim is made**, and **OQ-1 stays open**.
 7. **The CI gaps are closed in the workflow file and now observed green.** All gates are wired (17 in
    `verify`, 19 named steps in `ci.yml`, plus a `real-postgres` job), the EOL gate is no longer vacuous,
-   and run [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) on the final SHA
-   `a51f7a0` completed with **both jobs `success`**. A green CI run establishes that the workflow is
+   and run [47655761136](https://github.com/0xyudz/ShroudX/actions/runs/47655761136) on the final SHA
+   `95fbbfe` completed with **both jobs `success`**. A green CI run establishes that the workflow is
    correct on a hosted runner; it is not a security proof and it does not close any open question.
 
 **Revision 6 adds no positive privacy claim.** Anonymity, complete erasure and trustlessness remain

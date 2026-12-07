@@ -5,7 +5,7 @@
 PGlite _and_ a real PostgreSQL 19.0 server; concurrency still unproven; awaiting review**. P3/P4 —
 **not started**.
 **Overall gate:** `pnpm run verify` → **exit 0** (17 gates, local). **CI PASSED on the final SHA**
-(`a51f7a0`): both jobs green — run [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290).
+(`95fbbfe`): both jobs green — run [47655761136](https://github.com/0xyudz/ShroudX/actions/runs/47655761136).
 
 This file reports what is actually built and verified. Anything not verified is marked
 `NOT VERIFIED` rather than assumed. Every claim below has a command, a test name, or an
@@ -193,7 +193,7 @@ not exist. Per-document fixes do not converge, so the unit of enforcement is the
 | Property               | Value                                                                                                                                                                                                                                                                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rules                  | **15** (`B-01`…`B-15`): salt location, receipt mutation, share floor, deleted knob, nonexistent helpers, unconditional AMM availability, AMM-in-every-trade, anonymity claims, plaintext denial, unverifiable-baseline claims, plus revision 4's B-11 (salt-never-leaves), B-12 (anonymisation), B-13 (receipt-fields-all-on-chain), B-14 (two-ATAs), B-15 (baseline-independently-verifiable) |
-| Files scanned          | **53** markdown files                                                                                                                                                                                                                                                                                                                                                                          |
+| Files scanned          | **54** markdown files                                                                                                                                                                                                                                                                                                                                                                          |
 | Hits                   | **155**, all baselined with a line-specific reason                                                                                                                                                                                                                                                                                                                                             |
 | New violations         | **0**                                                                                                                                                                                                                                                                                                                                                                                          |
 | Stale baseline entries | **0**                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -201,9 +201,14 @@ not exist. Per-document fixes do not converge, so the unit of enforcement is the
 | Negative controls      | **7/7**, including a control-of-controls                                                                                                                                                                                                                                                                                                                                                       |
 
 ```
-banned-claim gate: 53 files, 155 hits, 155 baselined, 0 new, 0 stale.
+banned-claim gate: 54 files, 155 hits, 155 baselined, 0 new, 0 stale.
 PASS: no new withdrawn-claim occurrence, and no stale baseline entry.
 ```
+
+> **Revision 6.1 correction (D-8).** The file count read **53** at Revision 6. This audit added
+> `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md`, which the gate scans, so the same command now prints
+> **54 files** with the hit and baseline counts unchanged at 155/155. Both figures were regenerated by
+> running the gate, not adjusted by hand. See `docs/39` §10 D-8.
 
 **It is a ratchet, not a linter.** `scripts/banned-claims-baseline.json` records each occurrence a
 human reviewed as legitimate, keyed by `file | rule | SHA-256(normalized line)`, with a reason that is
@@ -497,11 +502,17 @@ validation** → **schema negative control** → **dependency audit gate** → f
 "no remote is configured" was true then and is stale now; it is corrected here.
 
 **A green CI run on the final SHA was observed.** Run
-[47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) executed against
-`a51f7a01dd30a248527a1ea94fe4a573f6f5fbe5` and **both jobs completed `success`**: `verify` (19 named
-steps, all green) and `real-postgres` (2 steps, green, against a `postgres:16` service container). The
-`gh` CLI is not installed on the work machine, so the run was observed through the public GitHub
+[47655761136](https://github.com/0xyudz/ShroudX/actions/runs/47655761136) executed against
+`95fbbfecdd7e1de09e2d83d8c3fa0bf067a407a1` and **both jobs completed `success`**: `verify` (19 named
+steps, all green) and `real-postgres` (3 named steps, green, against a `postgres:16` service container).
+The `gh` CLI is not installed on the work machine, so the run was observed through the public GitHub
 Actions REST API instead; the run's `head_sha` matches `git rev-parse HEAD` exactly.
+
+> **Revision 6.1 correction.** This paragraph previously cited run 47654303290 / `a51f7a0` and
+> "`real-postgres` (2 steps)". `a51f7a0` is the parent commit; its run is genuinely green, but it is not
+> the final SHA's run. The final SHA is `95fbbfe`, and its run is 47655761136. `real-postgres` has
+> 3 named steps (13 including setup/teardown). See `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md` §6 D-1,
+> D-4.
 
 What _has_ been proven is stronger than "the workflow file parses": the exact CI command
 sequence was executed against a **fresh clone** of the repository, on a clean install, and passed —
@@ -569,7 +580,7 @@ and it is why the revision-2 commits were each preceded by a full format pass.
 
 **What this is not:** a GitHub Actions run. The workflow **has** executed on GitHub — `origin` is
 `https://github.com/0xyudz/ShroudX.git` and every revision has been pushed to `main`. **A green run on
-the final Revision 6 SHA was observed** (run 47654303290, both jobs `success`), so this is no longer a
+the final Revision 6 SHA was observed** (run 47655761136, both jobs `success`), so this is no longer a
 gap. (The revision-2 note that "no remote is configured" was true then and is stale now; it is
 corrected here.) A local `pnpm run verify` proves the commands are reproducible on this machine; the CI
 run proves the workflow itself is correct on a hosted runner. The two are recorded separately because
@@ -634,7 +645,7 @@ The `accrual.test.ts` states are hand-built fixtures and are labelled as such.
 | B1  | **ADR-0004 not approved**                                                                        | No settlement code may be written                                                                                                                                              | Reviewer sign-off on instruction sequence, token flow, test plan                                                                   |
 | B2  | **ADR-0008 not approved**                                                                        | No router code may be written                                                                                                                                                  | Reviewer sign-off on C1–C5, split sizing, quote fill contract, freshness stages                                                    |
 | B3  | **P2 DB not approved**                                                                           | No schema, no migrations                                                                                                                                                       | Reviewer sign-off on the DDL (validated: `verify:schema` **124/124**, `negtest` 31/31; real PostgreSQL `verify:pg` **20/20**, 5/5) |
-| B4  | ~~No git repository~~ **RESOLVED** · ~~No remote~~ **RESOLVED** · ~~CI unobserved~~ **RESOLVED** | Repo initialised; `origin` is `github.com/0xyudz/ShroudX`; revisions 1–6 pushed to `main`. **CI PASSED on the final R6 SHA** (`a51f7a0`, run 47654303290, both jobs `success`) | —                                                                                                                                  |
+| B4  | ~~No git repository~~ **RESOLVED** · ~~No remote~~ **RESOLVED** · ~~CI unobserved~~ **RESOLVED** | Repo initialised; `origin` is `github.com/0xyudz/ShroudX`; revisions 1–6 pushed to `main`. **CI PASSED on the final R6 SHA** (`95fbbfe`, run 47655761136, both jobs `success`) | —                                                                                                                                  |
 | B5  | **Devnet faucet closed** (HTTP 410)                                                              | Cannot fund the two devnet signing wallets programmatically                                                                                                                    | Manual faucet claim (TD-11)                                                                                                        |
 | B6  | **Public RPC is flaky** (`UND_ERR_CONNECT_TIMEOUT`)                                              | Intermittent evidence-script failures                                                                                                                                          | Authenticated RPC provider (Helius/OrbitFlare hackathon plans)                                                                     |
 | B7  | ~~No exact AMM quote primitive~~ **NARROWED — a port exists** (OQ-1)                             | The AMM quote is now computed bit-exactly against the pinned **source**, but not against the **deployed** program, so the baseline is still not executable evidence            | `E3`/`E4` comparison against a cluster-pinned deployed program on ≥100 random vectors (TD-21)                                      |

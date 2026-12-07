@@ -175,10 +175,13 @@ mutants in `fixed.ts` and `math.ts` were invisible. It now runs all four suites.
 ## 5. What CI does NOT establish
 
 - **CI passed on the final SHA — and the run was observed.** Run
-  [47654303290](https://github.com/0xyudz/ShroudX/actions/runs/47654303290) executed against
-  `a51f7a01dd30a248527a1ea94fe4a573f6f5fbe5`: `verify` (19 named steps) `success`, `real-postgres`
-  (2 steps, `postgres:16` service) `success`. `gh` is not installed on the work machine, so the run was
-  read through the public GitHub Actions REST API; its `head_sha` equals `git rev-parse HEAD`.
+  [47655761136](https://github.com/0xyudz/ShroudX/actions/runs/47655761136) executed against
+  `95fbbfecdd7e1de09e2d83d8c3fa0bf067a407a1`: `verify` (19 named steps) `success`, `real-postgres`
+  (3 named steps, `postgres:16` service) `success`. `gh` is not installed on the work machine, so the run
+  was read through the public GitHub Actions REST API; its `head_sha` equals `git rev-parse HEAD`.
+  (Corrected in Revision 6.1: this previously cited run 47654303290 / `a51f7a0` and "2 steps". Both the
+  parent commit's run and this one are green; the SHA attribution and the step count were wrong. See
+  `docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md` §6 D-1 and D-4.)
 - **A green run is not a proof of correctness.** It shows the workflow executes and every gate accepts
   this tree on `ubuntu-latest` with Node 22. It does not show the gates test the right thing, and it
   does not close an open question.
@@ -216,8 +219,8 @@ mutants in `fixed.ts` and `math.ts` were invisible. It now runs all four suites.
 Verified: all 17 gates are wired into both `verify` and `ci.yml`; the EOL gate is no longer vacuous and
 fails closed on an empty eligible set; 83 negative controls execute and behave as specified, including
 one that reproduces the Revision 5 blindness; the quote-engine harness found and forced the repair of
-two real coverage gaps; and CI **passed on the final SHA** (`a51f7a0`, run 47654303290, both jobs
-`success`).
+two real coverage gaps; and CI **passed on the final SHA** (`95fbbfe`, run 47655761136, both jobs
+`success`). (Corrected in Revision 6.1 from `a51f7a0` / run 47654303290 — `docs/39` §6 D-1.)
 
 Limited because: the CI run used `postgres:16` while the local gate used 19.0, so the DDL is proven on
 two major versions but not across a matrix; the EOL gate does not inspect untracked files; and negative
