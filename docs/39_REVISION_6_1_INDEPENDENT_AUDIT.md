@@ -57,29 +57,57 @@ was performed at any point.** The audit made no commit until every check in §9 
 
 ### 1.1 Final state
 
-| Item                                                 | Value                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| Commit                                               | see §1.2 — recorded after the commit, from `git rev-parse HEAD`          |
-| Files changed                                        | 10 modified `*.md` + 1 new (`docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md`) |
-| Non-`*.md` files changed                             | **0** — verified mechanically (§9)                                       |
-| Source / config / schema / fixture / formula changes | **0**                                                                    |
-| `pnpm run verify`                                    | **exit 0**, 17 gates (§9.1)                                              |
-| `pnpm run test`                                      | **307 passed, 0 failed**                                                 |
-| `pnpm run verify:pg`                                 | **20/20**, exit 0, live PostgreSQL 19.0                                  |
-| Working tree after commit                            | clean                                                                    |
+| Item                                                 | Value                                                                       |
+| ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| Audit commit                                         | `3a282f710ae232cbd24ab840578300d0abfc560f` (the commit that adds this file) |
+| Files changed                                        | 10 modified `*.md` + 1 new (`docs/39_REVISION_6_1_INDEPENDENT_AUDIT.md`)    |
+| Non-`*.md` files changed                             | **0** — verified mechanically (§9)                                          |
+| Source / config / schema / fixture / formula changes | **0**                                                                       |
+| `pnpm run verify`                                    | **exit 0**, 17 gates (§9.1)                                                 |
+| `pnpm run test`                                      | **307 passed, 0 failed**                                                    |
+| `pnpm run verify:pg`                                 | **20/20**, exit 0, live PostgreSQL 19.0                                     |
+| Hosted CI on the audit commit                        | run **`47746118707`**, **both jobs `success`** (§1.2)                       |
+| Working tree after commit                            | clean                                                                       |
 
-### 1.2 A note on why this section has two parts
+### 1.2 Hosted CI on the audit commit — observed, not assumed
+
+Read through the public GitHub Actions REST API (`gh` is not installed on the work machine).
+
+| Field      | Value                                                                        |
+| ---------- | ---------------------------------------------------------------------------- |
+| Run        | `47746118707` — https://github.com/0xyudz/ShroudX/actions/runs/47746118707   |
+| `head_sha` | `3a282f710ae232cbd24ab840578300d0abfc560f` (**equals `git rev-parse HEAD`**) |
+| Event      | `push` to `main`                                                             |
+| Conclusion | **`success`**                                                                |
+
+| Job             | Conclusion | Steps | Named steps | Failed | Skipped |
+| --------------- | ---------- | ----- | ----------- | ------ | ------- |
+| `verify`        | `success`  | 27    | 20          | 0      | 0       |
+| `real-postgres` | `success`  | 13    | 6           | 0      | 0       |
+
+The `verify` job's 20 named steps are: dependency constraints; schema validation (PGlite); schema negative
+controls; commitment gate mutation controls; commitment suite mutation controls; quote engine mutation
+controls; banned-claim gate; banned-claim gate negative controls; banned-claim rule self-test;
+line-ending and BOM gate; line-ending gate negative controls; format check; lint; type check; unit +
+integration tests; dependency audit; dependency audit negative controls; secret scan — plus the setup and
+post actions. The `real-postgres` job's 6 named steps include _Real PostgreSQL verification_ and _Real
+PostgreSQL negative controls_.
+
+**A green run here proves the workflow executes and every gate accepts this tree on `ubuntu-latest` with
+Node 22.** It does not prove the gates test the right thing, and it does not close an open question.
+
+### 1.3 Why this section is split, and what it deliberately does not claim
 
 Revision 6 made a specific mistake here, and this audit avoids repeating it. `95fbbfe` is titled _"docs:
 record the observed CI result on the Revision 6 final SHA"_ — but it recorded the run for its **parent**
 `a51f7a0`, because at the moment it was written its own CI run did not yet exist. That is how the D-1
 misattribution entered the tree.
 
-A commit cannot truthfully contain its own SHA, and it cannot contain the CI run for its own SHA. This
-document therefore **does not** claim to record either inside the audit commit. §1.2 is written before the
-commit; the commit SHA and its CI run are recorded in a **separate, clearly-labelled follow-up commit**
-whose message says exactly that, and whose own run is — unavoidably — not recorded anywhere. The chain
-stops there, explicitly, rather than looping.
+A commit cannot truthfully contain its own SHA, and it cannot contain the CI run for its own SHA. So the
+audit commit `3a282f7` recorded its state without a self-citation; the SHA and the run id were then added
+in a **separate, clearly-labelled follow-up commit** whose message says exactly that. That follow-up
+commit's own CI run is — unavoidably — not recorded anywhere. The chain stops there, explicitly, rather
+than looping.
 
 **The lesson is stated plainly:** the correct fix for D-1 is not a better guess at the final SHA. It is to
 stop pretending a commit can cite its own run, and to label which run a document is actually talking about.
@@ -747,13 +775,13 @@ enumerated in §11.
 
 ### 9.1 Baseline gate result
 
-**Recorded honestly, including one invalidated run.** The first `pnpm run verify` was started against the
-unmodified tree at `95fbbfe` and then, by the auditor's own mistake, was left running **while markdown was
-being edited**. It reached `format:check` and failed there with _"Code style issues found in 4 files"_ —
-because the files it was checking were being rewritten underneath it. **That run is reported as invalid, not
-as a baseline result.** Its first 14 gates did pass in sequence, which is consistent with the clean run
-below, but a run contaminated by concurrent writes proves nothing about a fixed tree and is not cited as
-evidence.
+**Recorded honestly, including the runs that were invalidated.** The first `pnpm run verify` was started
+against the unmodified tree at `95fbbfe` and then, by the auditor's own mistake, was left running **while
+markdown was being edited**. It reached `format:check` and failed there with _"Code style issues found in 4
+files"_ — because the files it was checking were being rewritten underneath it. **That run is reported as
+invalid, not as a baseline result.** Its first 14 gates did pass in sequence, which is consistent with the
+clean runs below, but a run contaminated by concurrent writes proves nothing about a fixed tree and is not
+cited as evidence.
 
 The baseline claim in this document therefore rests on the **clean** re-run: `pnpm run verify` executed with
 no concurrent edits, after formatting. **Result: exit 0, 17 gates, 18 steps including the wrapper.** The
@@ -776,20 +804,40 @@ Gate order executed: `deps → schema → schema:negtest → audit → audit:neg
 claims:negtest → claims:selftest → commitment:negtest → commitment-gate:negtest → quote:negtest →
 eol → eol:negtest → format:check → lint → typecheck → test`. **Exit 0.**
 
-The same mistake recurred twice more: two further runs were started and then terminated mid-flight by
-further edits to `docs/39` and `CHANGELOG.md`. They were killed deliberately rather than allowed to report a
-mixed result. One of the discards had already reached `format:check` and _passed_ it, which is why the
+The same mistake recurred several more times: further runs were started and then terminated mid-flight by
+further edits to `docs/39` and `CHANGELOG.md`. They were killed deliberately rather than allowed to report
+a mixed result. One of the discards had already reached `format:check` and _passed_ it, which is why the
 `format:check` failure above is attributable to the concurrent writes and not to the tree.
 
-**Four runs, one usable** — the three discards are disclosed here because an audit that silently drops
-inconvenient runs is not an audit. Every run that reached a verdict, and what invalidated it:
+**Local runs** — every run that reached a verdict, up to the point this section was last edited:
 
-| Run                         | Outcome                                       | Why it is not evidence                           |
-| --------------------------- | --------------------------------------------- | ------------------------------------------------ |
-| `r61-verify-baseline.out`   | 14 gates passed, **failed at `format:check`** | markdown rewritten underneath it while it ran    |
-| `r61-verify-clean.out`      | **terminated** mid-gate                       | killed by the auditor to stop mixed-state output |
-| `r61-verify-definitive.out` | **terminated** mid-gate                       | same                                             |
-| `r61-verify-final2.out`     | **exit 0, 17 gates**                          | **this is the baseline record**                  |
+| Run                         | Outcome                                       | Why it is / is not evidence                        |
+| --------------------------- | --------------------------------------------- | -------------------------------------------------- |
+| `r61-verify-baseline.out`   | 14 gates passed, **failed at `format:check`** | markdown rewritten underneath it while it ran      |
+| `r61-verify-clean.out`      | **terminated** mid-gate                       | killed by the auditor to stop mixed-state output   |
+| `r61-verify-definitive.out` | **terminated** mid-gate                       | same                                               |
+| `r61-verify-final2.out`     | **exit 0, 17 gates**                          | **usable** — clean, post-format                    |
+| `r61-verify-commit.out`     | **exit 0, 17 gates**                          | **usable** — the exact tree that was committed     |
+| `r61-verify-final3.out`     | **exit 0, 17 gates**                          | **usable** — re-confirmation after §1 edits        |
+| `r61-verify-followup.out`   | **terminated** at gate 4 of 18                | killed when this section was found to need fixes   |
+| `r61-verify-final4.out`     | **terminated** mid-gate                       | killed when a `CHANGELOG.md` count was found wrong |
+| `r61-verify-final5.out`     | **terminated** mid-gate                       | killed when this table's own total was found wrong |
+
+The three usable runs agree: exit 0, 17 gates, `124 passed, 0 failed`, 307 tests passed, Prettier clean.
+Two of them ran on trees byte-identical to the tree committed as `3a282f7`.
+
+**The table above deliberately carries no total count.** An earlier draft of this section stated one, and
+each correction to the table made that number wrong, which required another edit, which invalidated the
+verification run in flight — a small, real demonstration of the same self-reference problem §1.3 describes.
+Every discarded run is named with its reason instead, which is the information a reader actually needs and
+which does not decay when a row is added.
+
+**The final confirmation run is not in this table, and cannot be.** Quoting a run's verdict inside this
+file requires editing the file after the run finishes — and any `*.md` edit invalidates `format:check`, the
+line-ending gate and the banned-claim gate, so a run started before that edit proves nothing about the tree
+that is committed. The final run was therefore executed on the exact tree that was committed, with no edit
+afterwards, and its verdict and log path are recorded in the **commit message**. This is the same principle
+§1.3 applies to the commit's own SHA: the honest place for a fact is the place that can still contain it.
 
 ### 9.2 What was NOT tested
 
@@ -816,6 +864,19 @@ Stated explicitly, because an audit's credibility depends on the boundaries of i
 - **The unsalted inner digest (§3.5) was demonstrated but not repaired**, because repairing it is a
   privacy-model decision.
 - **The concurrency assertion (§6.2) was contradicted but not repaired**, because it is gate code.
+
+### 9.3 Hosted CI versus local verification — kept separate
+
+These are **different claims** and this document does not merge them:
+
+| Claim                                  | Evidence                                     | What it establishes / does not                           |
+| -------------------------------------- | -------------------------------------------- | -------------------------------------------------------- |
+| The gate chain passes on this machine  | `r61-verify-commit.out`, exit 0              | The commands are reproducible here                       |
+| The workflow passes on a hosted runner | run `47746118707`, both jobs `success`       | The workflow file is correct on `ubuntu-latest`, Node 22 |
+| The gates test the right thing         | negative controls (83) + this audit's probes | Partly — and §3.4/§5.5/§6.2/§6.3 show where not          |
+
+**None of the three establishes that the software is secure.** A negative control proves a gate can fail;
+it does not prove the gate is checking the property that matters.
 
 ---
 

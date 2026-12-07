@@ -52,8 +52,8 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
   re-derived rather than re-read: the §4.3.5 golden vector recomputed from the specification text with
   `node:crypto` only (all four digests and all three superseded fixtures reproduce exactly); the pinned
   upstream `sparkfun-labs/pm-amm@d5b407b6…` sources hashed and compared byte for byte; all **4098** LUT
-  values compared by IEEE-754 bit pattern (**0 diffs**); and the real-PostgreSQL gate re-run twice
-  (**20/20**) plus independent concurrency probes against the shipped DDL. Status
+  values compared by IEEE-754 bit pattern (**0 diffs**); and the real-PostgreSQL gate re-run three times
+  (**20/20** on every run) plus independent concurrency probes against the shipped DDL. Status
   `AUDITED — PENDING HUMAN REVIEW`.
 
 **Corrected (documentation only — D-1 … D-8)**
@@ -72,12 +72,12 @@ not true. See `docs/28_REVISION_4_REPORT.md`.
 **Escalated to human review, NOT corrected**
 
 Five findings that Revision 6 did not report. Each needs a reviewed decision because each changes a
-security argument or a gate's behaviour: the inner `amount_commitment` is **unsalted** though four
-documents call it salted (a salt-free recovery of the golden vector's amounts was demonstrated in
-**148 ms**); "exactly one writer commits" is **not** schema-enforced (two writers to `RFQ_OPEN` both
-commit, and the gate passes only when the loser times out); `receipts_append_only` is existence-checked
-but **never fired**; the AMM port has **no `i128`/`u64` range guard** where Rust `fixed` traps; and the
-independent verifier **accepts malformed input** that production rejects.
+security argument or a gate's behaviour: the inner `amount_commitment` is **unsalted** though **six
+statements across four documents** call it salted (a salt-free recovery of the golden vector's amounts was
+demonstrated in **148 ms**); "exactly one writer commits" is **not** schema-enforced (two writers to
+`RFQ_OPEN` both commit, and the gate passes only when the loser times out); `receipts_append_only` is
+existence-checked but **never fired**; the AMM port has **no `i128`/`u64` range guard** where Rust `fixed`
+traps; and the independent verifier **accepts malformed input** that production rejects.
 
 **Not done**
 
